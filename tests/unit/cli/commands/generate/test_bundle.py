@@ -19,7 +19,7 @@ REMEDIATION = {"kind": "Config", "users": [{"name": "r", "user": {"token": "reme
 ENDPOINTS = AgentEndpoints(
     mcp_servers={"jaeger": "https://10.0.0.1:8443/mcp/jaeger", "opencost": None, "prometheus": None},
     ca_certificate="-----BEGIN CERTIFICATE-----",
-    token="mcp-token",  # noqa: S106
+    token="mcp-token",
 )
 EXPECTED_HEADERS = {"Authorization": "Bearer mcp-token"}
 

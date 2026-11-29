@@ -33,9 +33,11 @@ def test_resolve_strips_whitespace(tmp_path: Path) -> None:
 def test_resolve_missing_file_raises(tmp_path: Path) -> None:
     from click import ClickException
 
-    with patch.dict(os.environ, {"ANSIBLE_VAULT_PASSWORD_FILE": str(tmp_path / "nonexistent")}):
-        with pytest.raises(ClickException, match="not found"):
-            resolve_vault_password()
+    with (
+        patch.dict(os.environ, {"ANSIBLE_VAULT_PASSWORD_FILE": str(tmp_path / "nonexistent")}),
+        pytest.raises(ClickException, match="not found"),
+    ):
+        resolve_vault_password()
 
 
 def test_resolve_no_source_raises() -> None:
@@ -45,9 +47,9 @@ def test_resolve_no_source_raises() -> None:
     with (
         patch.dict(os.environ, env, clear=True),
         patch("itbench.utils.ansible_vault.DEFAULT_VAULT_PASSWORD_FILE", None),
+        pytest.raises(ClickException, match="No Ansible Vault password source found"),
     ):
-        with pytest.raises(ClickException, match="No Ansible Vault password source found"):
-            resolve_vault_password()
+        resolve_vault_password()
 
 
 def test_resolve_falls_back_to_ansible_constants(tmp_path: Path) -> None:

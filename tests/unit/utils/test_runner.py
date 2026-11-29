@@ -127,17 +127,15 @@ def test_run_playbook_streams_output_when_verbose() -> None:
 def test_run_playbook_raises_on_nonzero_rc() -> None:
     mock_runner = _make_runner(rc=2)
 
-    with patch("ansible_runner.run", return_value=mock_runner):
-        with pytest.raises(RuntimeError, match="my.yaml"):
-            run_playbook(playbook="my.yaml")
+    with patch("ansible_runner.run", return_value=mock_runner), pytest.raises(RuntimeError, match=r"my\.yaml"):
+        run_playbook(playbook="my.yaml")
 
 
 def test_playbook_error_carries_captured_output() -> None:
     mock_runner = _make_runner(rc=2, output="TASK [boom] failed")
 
-    with patch("ansible_runner.run", return_value=mock_runner):
-        with pytest.raises(PlaybookError) as excinfo:
-            run_playbook(playbook="my.yaml", run_id="abc")
+    with patch("ansible_runner.run", return_value=mock_runner), pytest.raises(PlaybookError) as excinfo:
+        run_playbook(playbook="my.yaml", run_id="abc")
 
     assert excinfo.value.rc == 2
     assert excinfo.value.playbook == "my.yaml"
@@ -149,9 +147,8 @@ def test_playbook_error_carries_captured_output() -> None:
 def test_playbook_error_output_is_empty_when_verbose() -> None:
     mock_runner = _make_runner(rc=2, output="already streamed")
 
-    with patch("ansible_runner.run", return_value=mock_runner):
-        with pytest.raises(PlaybookError) as excinfo:
-            run_playbook(playbook="my.yaml", verbose=True)
+    with patch("ansible_runner.run", return_value=mock_runner), pytest.raises(PlaybookError) as excinfo:
+        run_playbook(playbook="my.yaml", verbose=True)
 
     assert excinfo.value.output == ""
 
@@ -160,9 +157,8 @@ def test_playbook_error_output_is_empty_when_stdout_missing() -> None:
     mock_runner = _make_runner(rc=2)
     type(mock_runner).stdout = PropertyMock(side_effect=AnsibleRunnerException("stdout missing"))
 
-    with patch("ansible_runner.run", return_value=mock_runner):
-        with pytest.raises(PlaybookError) as excinfo:
-            run_playbook(playbook="my.yaml")
+    with patch("ansible_runner.run", return_value=mock_runner), pytest.raises(PlaybookError) as excinfo:
+        run_playbook(playbook="my.yaml")
 
     assert excinfo.value.output == ""
 

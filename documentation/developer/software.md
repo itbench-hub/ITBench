@@ -8,31 +8,13 @@ For issues and support directly related to the software, it is often best to rea
 
 | Name | Repository |
 | --- | --- |
-| amazon.aws | https://github.com/ansible-collections/amazon.aws |
-| ansible.posix | https://github.com/ansible-collections/ansible.posix |
-| ansible.windows | https://github.com/ansible-collections/ansible.windows |
-| azure.azcollection | https://github.com/ansible-collections/azure |
-| community.aws | https://github.com/ansible-collections/community.aws |
-| community.vmware | https://github.com/ansible-collections/community.vmware |
-| google.cloud | https://github.com/ansible-collections/google.cloud |
 | kubernetes.core | https://github.com/ansible-collections/kubernetes.core |
-| kubevirt.core | https://github.com/kubevirt/kubevirt.core |
-| openstack.cloud | https://opendev.org/openstack/ansible-collections-openstack |
-| ovirt.ovirt | https://github.com/ovirt/ovirt-ansible-collection |
-| theforeman.foreman | https://github.com/theforeman/foreman-ansible-modules |
-
-## Chaos Engineering
-
-| Tool | Repository |
-| --- | --- |
-| Chaos Mesh | https://github.com/chaos-mesh/chaos-mesh |
 
 ## Command Line Interfaces
 
 | Name | Repository |
 | --- | --- |
 | Ansible | https://github.com/ansible/ansible |
-| Ansible Builder | https://github.com/ansible/ansible-builder |
 | Ansible Lint | https://github.com/ansible/ansible-lint |
 | Ansible Runner | https://github.com/ansible/ansible-runner |
 | AWS CLI | https://github.com/aws/aws-cli |
@@ -41,6 +23,7 @@ For issues and support directly related to the software, it is often best to rea
 | Detect Secrets | https://github.com/IBM/detect-secrets |
 | Helm | https://github.com/helm/helm |
 | kind | https://github.com/kubernetes-sigs/kind |
+| kOps | https://github.com/kubernetes/kops |
 | kubectl | https://github.com/kubernetes/kubectl |
 | Lefthook | https://github.com/evilmartians/lefthook |
 | Minikube | https://github.com/kubernetes/minikube |
