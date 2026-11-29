@@ -120,12 +120,12 @@ uv run itbench check resources localhost --only environment
 
 1. Run the following command from the root of the repository to create a Minikube cluster:
 ```shell
-mise -E minikube run create:minikube:orchestrator
+mise -E minikube run create:orchestrator
 ```
 
 2. Open a new terminal window and run the following command to start the Minikube tunnel
 ```shell
-mise -E minikube run run:minikube:tunnel
+mise -E minikube run run:tunnel
 ```
 
 #### Deletion
@@ -134,7 +134,7 @@ mise -E minikube run run:minikube:tunnel
 
 2. Run the following command to destroy a Minikube cluster
 ```shell
-mise -E minikube run destroy:minikube:orchestrator
+mise -E minikube run destroy:orchestrator
 ```
 
 ### Environment Cluster
@@ -143,12 +143,12 @@ mise -E minikube run destroy:minikube:orchestrator
 
 1. Run the following command from the root of the repository to create a Minikube cluster:
 ```shell
-mise -E minikube run create:minikube:environment
+mise -E minikube run create:environment
 ```
 
 2. Open a new terminal window and run the following command to start the Minikube tunnel
 ```shell
-mise -E minikube run run:minikube:tunnel
+mise -E minikube run run:tunnel
 ```
 
 #### Deletion
@@ -157,7 +157,7 @@ mise -E minikube run run:minikube:tunnel
 
 2. Run the following command to destroy a Minikube cluster
 ```shell
-mise -E minikube run destroy:minikube:environment
+mise -E minikube run destroy:environment
 ```
 
 ## Testing
