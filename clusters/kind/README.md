@@ -127,12 +127,12 @@ uv run itbench check resources localhost --only environment
 
 1. Run the following command from the root of the repository to create a Kind cluster:
 ```shell
-mise -E kind run create:orchestrator
+mise -E kind run create:cluster:orchestrator
 ```
 
 2. Open a new terminal window and run the following command to start the Cloud Provider Kind
 ```shell
-mise -E kind run run:provider
+mise -E kind run start:provider
 ```
 
 #### Deletion
@@ -141,7 +141,7 @@ mise -E kind run run:provider
 
 2. Run the following command to destroy a Kind cluster
 ```shell
-mise -E kind run destroy:orchestrator
+mise -E kind run destroy:cluster:orchestrator
 ```
 
 ### Environment Cluster
@@ -150,12 +150,12 @@ mise -E kind run destroy:orchestrator
 
 1. Run the following command from the root of the repository to create a Kind cluster:
 ```shell
-mise -E kind run create:environment
+mise -E kind run create:cluster:environment
 ```
 
 2. Open a new terminal window and run the following command to start the Cloud Provider Kind
 ```shell
-mise -E kind run run:provider
+mise -E kind run start:provider
 ```
 
 #### Deletion
@@ -164,7 +164,7 @@ mise -E kind run run:provider
 
 2. Run the following command to destroy a Kind cluster
 ```shell
-mise -E kind run destroy:environment
+mise -E kind run destroy:cluster:environment
 ```
 
 ## Testing
