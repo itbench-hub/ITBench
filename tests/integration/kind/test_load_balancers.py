@@ -1,6 +1,6 @@
 """Integration tests for Cloud Provider Kind: every LoadBalancer Service must receive its own external IP.
 
-The tests need Cloud Provider Kind running next to the cluster (``mise -E kind run run:kind:provider``). They do not
+The tests need Cloud Provider Kind running next to the cluster (``mise -E kind run start:provider``). They do not
 need the tools stack.
 """
 

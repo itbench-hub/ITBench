@@ -32,7 +32,7 @@ jobs:
           mise run install:dev
       - name: Create Kind cluster
         run: |
-          mise run create:kind:environment
+          mise run create:cluster:environment
       - name: Configure environment
         run: uv run itbench configure environment
       - name: Run Molecule tests
@@ -40,7 +40,7 @@ jobs:
           mise run test:molecule:agents
       - name: Destroy Kind cluster
         run: |
-          mise run destroy:kind:environment
+          mise run destroy:cluster:environment
   sre-faults:
     name: SRE Fault Injection Tests (${{ matrix.group }})
     runs-on: ubuntu-26.04
@@ -73,10 +73,10 @@ jobs:
           mise run install:dev
       - name: Create Kind cluster
         run: |
-          mise run create:kind:environment
+          mise run create:cluster:environment
       - name: Run Cloud Provider
         run: |
-          mise run run:kind:provider &
+          mise run start:provider &
           sleep 10
       - name: Configure environment
         run: uv run itbench configure environment
@@ -85,7 +85,7 @@ jobs:
           mise run test:molecule:faults:${{ matrix.group }}
       - name: Destroy Kind cluster
         run: |
-          mise run destroy:kind:environment
+          mise run destroy:cluster:environment
   sre-waiters:
     name: SRE Waiters Tests
     runs-on: ubuntu-26.04
@@ -102,7 +102,7 @@ jobs:
           mise run install:dev
       - name: Create Kind cluster
         run: |
-          mise run create:kind:environment
+          mise run create:cluster:environment
       - name: Configure environment
         run: uv run itbench configure environment
       - name: Run Molecule tests
@@ -110,4 +110,4 @@ jobs:
           mise run test:molecule:waiters
       - name: Destroy Kind cluster
         run: |
-          mise run destroy:kind:environment
+          mise run destroy:cluster:environment

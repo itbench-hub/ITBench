@@ -22,6 +22,6 @@ Generally, it is not recommended to run AWX locally outside of testing purposes.
 
 ## Remote Development (AWS, Azure, GCP, etc.)
 
-We recommend that the machines used for the cluster's worker nodes adhear to the same requirements as described in the [previous section](#local-development-kind-minikube-etc). For example, on AWS, the [`m5.2xlarge`](https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html#gp_hardware) is recommended for worker nodes.
+We recommend that the machines used for the cluster's worker nodes adhear to the same requirements as described in the [previous section](#local-development-kind-minikube-etc). For example, on AWS, the [`m8i.2xlarge`](https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html#gp_hardware) (8 vCPU, 32 GB) is recommended for worker nodes. It is what our [kOps setup](../../clusters/kops/README.md) uses, with `m7i.2xlarge` and `m6i.2xlarge` as fallbacks.
 
 There is no hardware requirement for the local machine when using cloud resources to create a Kubernetes cluster.

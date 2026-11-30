@@ -1,0 +1,86 @@
+[tools]
+"aqua:aws-cli" = "2.42.1"
+"aqua:kops" = "1.37.0"
+
+[env]
+_.file = [".env.kops.local", ".env.kops.aws", ".env.kops"]
+AWS_DEFAULT_OUTPUT = "json"
+AWS_MAX_ATTEMPTS = "10"
+AWS_RETRY_MODE = "adaptive"
+
+# ITBENCH_CLUSTER_ENVIRONMENTS, ITBENCH_CLUSTER_NAME_PREFIX and ITBENCH_CLUSTER_PARALLELISM are not set here: a value
+# set in this file overrides .env.kops.local, so users could not change it there. itbench-kops has the defaults
+# (4, itbench-dev and 5), and `itbench-kops --help` lists them.
+
+# The S3 bucket name is required, has no default (bucket names are global) and is set in .env.kops.local:
+#   ITBENCH_CLUSTER_BUCKET=<bucket name>
+# itbench-kops builds the state store URL from it. KOPS_STATE_STORE is only for the tasks that run kops directly.
+KOPS_STATE_STORE = 's3://{{env.ITBENCH_CLUSTER_BUCKET | default(value="")}}'
+
+[tasks."configure:aws"]
+description = "Interactively configure AWS CLI credentials and default region"
+run = "aws configure"
+
+[tasks."create:cluster:environment:aws"]
+description = "Create a single standalone kOps environment cluster on AWS"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops create environment"
+
+[tasks."create:cluster:orchestrator:aws"]
+description = "Create a single standalone kOps orchestrator cluster on AWS"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops create orchestrator"
+
+[tasks."create:stack:aws"]
+description = "Create a kOps stack on AWS: one orchestrator and ITBENCH_CLUSTER_ENVIRONMENTS environment clusters"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops create stack"
+
+[tasks."destroy:cluster:environment:aws"]
+description = "Delete the standalone kOps environment cluster on AWS, including its VPC"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops delete environment"
+
+[tasks."destroy:cluster:orchestrator:aws"]
+description = "Delete the standalone kOps orchestrator cluster on AWS, including its VPC"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops delete orchestrator"
+
+[tasks."destroy:stack:aws"]
+description = "Delete the kOps stack on AWS, including the VPCs"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops delete stack"
+
+[tasks."export:cluster:environment:aws"]
+description = "Export the admin kubeconfig of the standalone kOps environment cluster to clusters/kops/kubeconfigs"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops export environment"
+
+[tasks."export:cluster:orchestrator:aws"]
+description = "Export the admin kubeconfig of the standalone kOps orchestrator cluster to clusters/kops/kubeconfigs"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops export orchestrator"
+
+[tasks."export:stack:aws"]
+description = "Export the admin kubeconfigs of the kOps stack to clusters/kops/kubeconfigs"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run itbench-kops export stack"
+
+[tasks."list:clusters:aws"]
+description = "List kOps clusters in the AWS state store"
+run = "kops get clusters"
+
+[tasks."test:integration:cli"]
+description = "Run the itbench-kops tests that use the real kops binary (no AWS)"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run --group dev pytest -m integration"
+
+[tasks."test:unit:cli"]
+description = "Run the itbench-kops Python unit tests"
+dir = "{{config_root}}/clusters/kops"
+run = "uv run --group dev pytest"
+
+[tasks."validate:cluster:aws"]
+description = "Validate a kOps cluster on AWS by name"
+usage = 'arg "<name>" help "Cluster name, for example itbench-dev-stack-orchestrator-aws.k8s.local"'
+run = 'kops validate cluster --name "$usage_name" --wait 20m'

@@ -62,9 +62,11 @@ def _patched_taints(core_api: MagicMock) -> dict[str, list[dict[str, str]] | Non
 def test_taint_sandbox_nodes_raises_without_enough_workers(node_count: int) -> None:
     core_api, _ = _tainted_nodes(node_count)
 
-    with patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api):
-        with pytest.raises(RuntimeError, match="Insufficient number of worker nodes detected"):
-            taint_sandbox_nodes()
+    with (
+        patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api),
+        pytest.raises(RuntimeError, match="Insufficient number of worker nodes detected"),
+    ):
+        taint_sandbox_nodes()
 
     core_api.list_node.assert_called_once_with(label_selector=WORKER_NODE_LABEL_SELECTOR)
     core_api.patch_node.assert_not_called()
@@ -278,14 +280,14 @@ def test_read_agent_endpoints_decodes_the_bundle_secret() -> None:
     core_api.read_namespaced_secret.assert_called_once_with("itbench-agent-bundle", "itbench-mcp-servers")
     assert endpoints.mcp_servers == servers
     assert endpoints.ca_certificate == "CERT"
-    assert endpoints.token == "mcp-token"  # noqa: S105
+    assert endpoints.token == "mcp-token"
 
 
 def test_read_agent_endpoints_requires_the_secret() -> None:
     core_api = MagicMock()
     core_api.read_namespaced_secret.side_effect = ApiException(status=404, reason="Not Found")
 
-    with pytest.raises(RuntimeError, match="itbench-agent-bundle.*not found"):
+    with pytest.raises(RuntimeError, match=r"itbench-agent-bundle.*not found"):
         _read_agent_endpoints(core_api)
 
 

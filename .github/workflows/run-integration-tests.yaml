@@ -86,10 +86,10 @@ jobs:
           mise run install:dev
       - name: Create Kind cluster
         run: |
-          mise run create:kind:environment
+          mise run create:cluster:environment
       - name: Run Cloud Provider
         run: |
-          mise run run:kind:provider &
+          mise run start:provider &
           sleep 10
       - name: Run CLI integration tests
         run: mise run test:integration:cli
@@ -98,7 +98,18 @@ jobs:
       - name: Destroy Kind cluster
         if: always()
         run: |
-          mise run destroy:kind:environment
+          mise run destroy:cluster:environment
+
+  itbench-kops-cli:
+    name: ITBench kOps CLI Integration Tests
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.11.7
+      - name: Test
+        run: mise run -E kops test:integration:cli
 
   kind:
     name: Kind Integration Tests
@@ -113,10 +124,10 @@ jobs:
           mise run install:dev
       - name: Create Kind cluster
         run: |
-          mise run create:kind:environment
+          mise run create:cluster:environment
       - name: Run Cloud Provider
         run: |
-          mise run run:kind:provider &
+          mise run start:provider &
           sleep 10
       - name: Run Kind integration tests
         run: mise run test:integration:kind
@@ -125,7 +136,7 @@ jobs:
       - name: Destroy Kind cluster
         if: always()
         run: |
-          mise run destroy:kind:environment
+          mise run destroy:cluster:environment
 
   minikube:
     name: Minikube Integration Tests
@@ -143,10 +154,10 @@ jobs:
           mise run install:dev
       - name: Create Minikube cluster
         run: |
-          mise run create:minikube:environment
+          mise run create:cluster:environment
       - name: Start Minikube tunnel
         run: |
-          mise run run:minikube:tunnel &
+          mise run open:cluster:environment:tunnel &
           sleep 10
       - name: Run Minikube integration tests
         run: mise run test:integration:minikube
@@ -155,4 +166,4 @@ jobs:
       - name: Destroy Minikube cluster
         if: always()
         run: |
-          mise run destroy:minikube:environment
+          mise run destroy:cluster:environment
