@@ -1,4 +1,4 @@
-FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796015670@sha256:25c41cc72e2eac905535b9963d6feeda28f11538d8966e48e67a0d6c6a84e1a1 AS builder
+FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796058447@sha256:80fa11f02344ce2a0b46785cd8e78bdc92bf22311004874f36d5c5cd7b0fa0a4 AS builder
 
 WORKDIR /build
 
