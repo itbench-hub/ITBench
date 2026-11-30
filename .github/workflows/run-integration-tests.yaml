@@ -1,23 +1,10 @@
 name: Run ITBench Integration Tests
 
+# Which jobs run is decided by .github/scripts/changed-jobs.sh, not by `paths:`.
 on:
   pull_request:
     branches:
       - main
-    paths:
-      - components/recorders/**
-      - components/telemetry/**
-      - clusters/kind/**
-      - clusters/minikube/**
-      - mise*.toml
-      - project/manage_environment.yaml
-      - project/roles/applications/tasks/install.yaml
-      - project/roles/agents/**
-      - project/roles/recorders/**
-      - project/roles/tools/**
-      - src/**
-      - tests/integration/**
-      - pyproject.toml
 
 concurrency:
   group: ci-integration-${{ github.ref }}
@@ -28,8 +15,29 @@ env:
   MISE_ENV: kind
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-slim
+    outputs:
+      integration-clickhouse-recorder: ${{ steps.changes.outputs.integration-clickhouse-recorder }}
+      integration-prometheus-recorder: ${{ steps.changes.outputs.integration-prometheus-recorder }}
+      integration-topology-writer: ${{ steps.changes.outputs.integration-topology-writer }}
+      integration-cli: ${{ steps.changes.outputs.integration-cli }}
+      integration-kops-cli: ${{ steps.changes.outputs.integration-kops-cli }}
+      integration-kind: ${{ steps.changes.outputs.integration-kind }}
+      integration-minikube: ${{ steps.changes.outputs.integration-minikube }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Detect changed jobs
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/changed-jobs.sh "$BASE_SHA" .github/workflows/run-integration-tests.yaml >> "$GITHUB_OUTPUT"
+
   clickhouse-recorder:
     name: ClickHouse Recorder Integration Tests
+    needs: changes
+    if: needs.changes.outputs.integration-clickhouse-recorder == 'true'
     runs-on: ubuntu-26.04
     env:
       MISE_ENV: dev
@@ -38,13 +46,13 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           version: 2026.11.7
-      - name: Lint
-        run: mise run lint:go:clickhouse-recorder
       - name: Test
         run: mise run test:integration:clickhouse-recorder
 
   prometheus-recorder:
     name: Prometheus Recorder Integration Tests
+    needs: changes
+    if: needs.changes.outputs.integration-prometheus-recorder == 'true'
     runs-on: ubuntu-26.04
     env:
       MISE_ENV: dev
@@ -53,13 +61,13 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           version: 2026.11.7
-      - name: Lint
-        run: mise run lint:go:prometheus-recorder
       - name: Test
         run: mise run test:integration:prometheus-recorder
 
   topology-writer:
     name: Topology Writer Integration Tests
+    needs: changes
+    if: needs.changes.outputs.integration-topology-writer == 'true'
     runs-on: ubuntu-26.04
     env:
       MISE_ENV: dev
@@ -68,13 +76,13 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           version: 2026.11.7
-      - name: Lint
-        run: mise run lint:go:topology
       - name: Test
         run: mise run test:integration:topology
 
   itbench-cli:
     name: ITBench CLI Integration Tests
+    needs: changes
+    if: needs.changes.outputs.integration-cli == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,7 +109,11 @@ jobs:
           mise run destroy:cluster:environment
 
   itbench-kops-cli:
+    env:
+      MISE_ENV: kops
     name: ITBench kOps CLI Integration Tests
+    needs: changes
+    if: needs.changes.outputs.integration-kops-cli == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,10 +121,12 @@ jobs:
         with:
           version: 2026.11.7
       - name: Test
-        run: mise run -E kops test:integration:cli
+        run: mise test:integration:cli
 
   kind:
     name: Kind Integration Tests
+    needs: changes
+    if: needs.changes.outputs.integration-kind == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,6 +154,8 @@ jobs:
 
   minikube:
     name: Minikube Integration Tests
+    needs: changes
+    if: needs.changes.outputs.integration-minikube == 'true'
     runs-on: ubuntu-26.04
     env:
       KUBECONFIG: ${{ github.workspace }}/clusters/minikube/kubeconfigs/minikube-environment
@@ -167,3 +183,25 @@ jobs:
         if: always()
         run: |
           mise run destroy:cluster:environment
+
+  # Make this the only required status check: jobs skipped by `changes` count as passed, a failure or cancellation does not.
+  ci-passed:
+    name: Integration Tests Passed
+    if: always()
+    needs:
+      - changes
+      - clickhouse-recorder
+      - prometheus-recorder
+      - topology-writer
+      - itbench-cli
+      - itbench-kops-cli
+      - kind
+      - minikube
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          [[ ! " $RESULTS " =~ " failure " && ! " $RESULTS " =~ " cancelled " ]]

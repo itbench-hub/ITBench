@@ -28,6 +28,11 @@ on:
 
 jobs:
   build:
+    # When pushing, runs for the same image and platform queue: one runs, one waits, and a newer waiting run replaces
+    # an older one. That is safe because the newer commit contains the older one. Without a push the group is unique.
+    concurrency:
+      group: ${{ inputs.push && format('release-build-{0}-{1}', inputs.image, matrix.platform) || format('build-{0}-{1}-{2}-{3}', inputs.image, matrix.platform, github.run_id, github.run_attempt) }}
+      cancel-in-progress: false
     strategy:
       matrix:
         include:
@@ -85,6 +90,9 @@ jobs:
 
   merge:
     if: ${{ inputs.push }}
+    concurrency:
+      group: release-merge-${{ inputs.image }}
+      cancel-in-progress: false
     runs-on: ubuntu-26.04
     needs:
       - build
