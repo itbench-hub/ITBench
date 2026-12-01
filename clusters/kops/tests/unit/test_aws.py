@@ -411,4 +411,4 @@ def test_every_command_in_the_cleanup_text_is_on_a_line_of_its_own() -> None:
     commands = [line for line in resources.cleanup_text().splitlines() if line.startswith("    ")]
 
     assert len(commands) == 3
-    assert all(line.strip().startswith("mise -E kops exec -- aws ") for line in commands)
+    assert all(line.strip().startswith("mise exec -- aws ") for line in commands)

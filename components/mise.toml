@@ -1,45 +1,44 @@
 [tools]
-"aqua:lefthook" = "2.2.4"
 go = "1.27.4"
-
-[tasks."install:lefthook"]
-description = "Install the pre-commit, commit-msg and pre-push git hooks"
-run = "lefthook install"
 
 [tasks."lint:go:clickhouse-recorder"]
 description = "Vet and format-check the ClickHouse recorder"
-dir = "{{config_root}}/components/recorders/clickhouse"
+dir = "{{config_root}}/recorders/clickhouse"
 run = ["go vet ./...", 'test -z "$(gofmt -l .)"']
 
 [tasks."lint:go:prometheus-recorder"]
 description = "Vet and format-check the Prometheus recorder"
-dir = "{{config_root}}/components/recorders/prometheus"
+dir = "{{config_root}}/recorders/prometheus"
 run = ["go vet ./...", 'test -z "$(gofmt -l .)"']
 
 [tasks."lint:go:topology"]
 description = "Vet and format-check the topology service"
-dir = "{{config_root}}/components/telemetry/topology"
+dir = "{{config_root}}/telemetry/topology"
 run = ["go vet ./...", 'test -z "$(gofmt -l .)"']
 
 [tasks."lint:go"]
 description = "Lint all Go modules"
 depends = ["lint:go:clickhouse-recorder", "lint:go:prometheus-recorder", "lint:go:topology"]
 
-[tasks."test:integration:clickhouse-recorder"]
+[tasks."test:go:integration:clickhouse-recorder"]
 description = "Run the ClickHouse recorder integration tests"
-dir = "{{config_root}}/components/recorders/clickhouse"
+dir = "{{config_root}}/recorders/clickhouse"
 run = "go test -count=1 ./..."
 
-[tasks."test:integration:prometheus-recorder"]
+[tasks."test:go:integration:prometheus-recorder"]
 description = "Run the Prometheus recorder integration tests"
-dir = "{{config_root}}/components/recorders/prometheus"
+dir = "{{config_root}}/recorders/prometheus"
 run = "go test -count=1 ./..."
 
-[tasks."test:integration:topology"]
+[tasks."test:go:integration:topology"]
 description = "Run the topology service integration tests"
-dir = "{{config_root}}/components/telemetry/topology"
+dir = "{{config_root}}/telemetry/topology"
 run = "go test -count=1 ./..."
 
-[tasks."test:integration"]
+[tasks."test:go:integration"]
 description = "Run all Go module tests"
-depends = ["test:integration:clickhouse-recorder", "test:integration:prometheus-recorder", "test:integration:topology"]
+depends = [
+    "test:go:integration:clickhouse-recorder",
+    "test:go:integration:prometheus-recorder",
+    "test:go:integration:topology",
+]

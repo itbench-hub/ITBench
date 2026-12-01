@@ -68,7 +68,7 @@ def translate_errors() -> Iterator[None]:
     try:
         yield
     except (NoCredentialsError, PartialCredentialsError) as error:
-        raise AWSError("AWS credentials were not found. Run: mise -E kops run configure:aws") from error
+        raise AWSError("AWS credentials were not found. Run: mise run configure:aws") from error
     except SSOError as error:
         raise AWSError(f"The AWS SSO session is missing or expired. Run: aws sso login ({error})") from error
     except ClientError as error:
@@ -93,7 +93,7 @@ class GuardDutyResources:
         whole. The security group cannot be deleted while the endpoint's network interface exists, so the user is told
         to retry that command instead of being given a long one to check for the interface.
         """
-        command = "mise -E kops exec -- aws"
+        command = "mise exec -- aws"
         lines = [
             f"GuardDuty created resources in {self.vpc_id} that kOps does not own, so the VPC cannot be deleted.",
             "Remove them, then run the delete again. Repeating it is safe.",

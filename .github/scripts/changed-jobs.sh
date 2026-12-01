@@ -49,12 +49,11 @@ emit() {
   fi
 }
 
-# `mise` reads the base config plus the one for the active MISE_ENV. `mise run install:dev` also reads mise.dev.*.
+# `mise` reads the config in the directory it runs from and every one above it, so a job that works in clusters/<name>
+# or components also reads the root config. Each clusters/<name> directory is already watched as a whole, so only the
+# root and components configs are listed here.
 mise_base=(mise.toml mise.lock)
-mise_dev=(mise.dev.toml mise.dev.lock)
-mise_kind=(mise.kind.toml mise.kind.lock)
-mise_kops=(mise.kops.toml mise.kops.lock)
-mise_minikube=(mise.minikube.toml mise.minikube.lock)
+mise_components=(components/mise.toml components/mise.lock)
 
 # What `mise run install:dev` installs: `uv sync` (pyproject.toml, uv.lock) and the Ansible collections.
 python_dependencies=(pyproject.toml uv.lock requirements.yaml)
@@ -86,8 +85,6 @@ molecule_environment=(
   clusters/kind
   "${python_dependencies[@]}"
   "${mise_base[@]}"
-  "${mise_dev[@]}"
-  "${mise_kind[@]}"
 )
 
 # The image workflows also depend on the reusable build workflows.
@@ -95,20 +92,18 @@ image_workflows=(.github/workflows/_build-image.yaml .github/workflows/_build-co
 
 # run-unit-tests.yaml
 emit unit-cli src tests library "${python_dependencies[@]}" "${mise_base[@]}"
-emit unit-kops-cli clusters/kops "${mise_base[@]}" "${mise_kops[@]}"
+emit unit-kops-cli clusters/kops "${mise_base[@]}"
 
 # run-integration-tests.yaml
-emit integration-clickhouse-recorder components/recorders/clickhouse "${mise_base[@]}" "${mise_dev[@]}"
-emit integration-prometheus-recorder components/recorders/prometheus "${mise_base[@]}" "${mise_dev[@]}"
-emit integration-topology-writer components/telemetry/topology "${mise_base[@]}" "${mise_dev[@]}"
+emit integration-clickhouse-recorder components/recorders/clickhouse "${mise_base[@]}" "${mise_components[@]}"
+emit integration-prometheus-recorder components/recorders/prometheus "${mise_base[@]}" "${mise_components[@]}"
+emit integration-topology-writer components/telemetry/topology "${mise_base[@]}" "${mise_components[@]}"
 emit integration-cli src tests/integration/cli "${integration_conftest[@]}" \
   clusters/kind "${ansible_environment[@]}" "${python_dependencies[@]}" \
-  "${mise_base[@]}" "${mise_dev[@]}" "${mise_kind[@]}"
-emit integration-kops-cli clusters/kops "${mise_base[@]}" "${mise_kops[@]}"
-emit integration-kind clusters/kind tests/integration/kind "${integration_conftest[@]}" \
-  "${python_dependencies[@]}" "${mise_base[@]}" "${mise_dev[@]}" "${mise_kind[@]}"
-emit integration-minikube clusters/minikube tests/integration/minikube "${integration_conftest[@]}" \
-  "${python_dependencies[@]}" "${mise_base[@]}" "${mise_dev[@]}" "${mise_minikube[@]}"
+  "${mise_base[@]}"
+emit integration-kops-cli clusters/kops "${mise_base[@]}"
+emit integration-kind clusters/kind "${python_dependencies[@]}" "${mise_base[@]}"
+emit integration-minikube clusters/minikube "${python_dependencies[@]}" "${mise_base[@]}"
 
 # run-molecule-tests.yaml
 emit molecule-agents project/roles/agents "${molecule_environment[@]}"
@@ -120,7 +115,7 @@ emit molecule-waiters project/roles/waiters "${molecule_environment[@]}"
 # the whole deployment, so it watches everything a deployment reads. Only molecule scenarios and tests are left out.
 emit e2e src library clusters/kind \
   project/manage_environment.yaml project/manage_faults.yaml project/roles ':(exclude)project/roles/*/molecule/*' \
-  inventory ansible.cfg "${python_dependencies[@]}" "${mise_base[@]}" "${mise_kind[@]}"
+  inventory ansible.cfg "${python_dependencies[@]}" "${mise_base[@]}"
 
 # test-component-images.yaml
 emit image-clickhouse-recorder components/recorders/clickhouse ':(exclude)*_test.go' "${image_workflows[@]}"
@@ -129,15 +124,15 @@ emit image-topology-writer components/telemetry/topology ':(exclude)*_test.go' "
 emit image-opentelemetry-collector components/opentelemetry/collector "${image_workflows[@]}"
 emit image-hello-bench components/faults/common/hello-bench "${image_workflows[@]}"
 # bench-runner builds the root Dockerfile, which copies exactly these paths.
-emit image-bench-runner Dockerfile .dockerignore mise.toml pyproject.toml uv.lock requirements.yaml README.md \
+emit image-bench-runner Dockerfile .dockerignore mise.minimal.toml mise.minimal.lock pyproject.toml uv.lock requirements.yaml README.md \
   src inventory project scenarios library "${image_workflows[@]}"
 
 # lint.yaml
 # ansible-lint scans every YAML file except the paths excluded in .ansible-lint (.github, archive, clusters, library).
 emit lint-ansible project inventory components requirements.yaml ansible.cfg .ansible-lint \
   "${python_dependencies[@]}" "${mise_base[@]}"
-# `mise run lint:go` (mise.dev.toml) vets and format-checks the three Go modules, test files included.
+# `mise run lint:go` (components/mise.toml) vets and format-checks the three Go modules, test files included.
 emit lint-go components/recorders/clickhouse components/recorders/prometheus components/telemetry/topology \
-  "${mise_base[@]}" "${mise_dev[@]}"
+  "${mise_base[@]}" "${mise_components[@]}"
 # `mise run lint:python` runs `ruff check src tests` with the ruff settings in pyproject.toml.
 emit lint-python src tests pyproject.toml uv.lock "${mise_base[@]}"

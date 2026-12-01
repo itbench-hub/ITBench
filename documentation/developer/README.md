@@ -26,7 +26,7 @@ mise run install:dev
 
 2. From the root directory of this repository, run the following command:
 ```shell
-mise --env dev run install:lefthook
+mise run install:lefthook
 ```
 
 ## Next Steps

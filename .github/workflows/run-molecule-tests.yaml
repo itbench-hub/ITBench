@@ -26,35 +26,33 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash .github/scripts/changed-jobs.sh "$BASE_SHA" .github/workflows/run-molecule-tests.yaml >> "$GITHUB_OUTPUT"
 
-  agents:
+  agents-access-control:
     name: Agent Access Control Tests
     needs: changes
     if: needs.changes.outputs.molecule-agents == 'true'
     runs-on: ubuntu-26.04
     env:
       KUBECONFIG: ${{ github.workspace }}/clusters/kind/kubeconfigs/kind-environment
-      MISE_ENV: kind
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./clusters/kind
       - name: Install project dependencies
-        run: |
-          mise run install:dev
+        run: mise run install:dev
       - name: Create Kind cluster
-        run: |
-          mise run create:cluster:environment
+        run: mise run create:cluster:environment
+        working-directory: ./clusters/kind
       - name: Configure environment
         run: uv run itbench configure environment
       - name: Run Molecule tests
-        run: |
-          mise run test:molecule:agents
+        run: mise run test:molecule:agents
       - name: Destroy Kind cluster
-        run: |
-          mise run destroy:cluster:environment
-  sre-faults:
-    name: SRE Fault Injection Tests (${{ matrix.group }})
+        run: mise run destroy:cluster:environment
+        working-directory: ./clusters/kind
+
+  fault-injections:
+    name: Fault Injection Tests (${{ matrix.group }})
     needs: changes
     if: needs.changes.outputs.molecule-faults == 'true'
     runs-on: ubuntu-26.04
@@ -68,7 +66,6 @@ jobs:
           - valkey
     env:
       KUBECONFIG: ${{ github.workspace }}/clusters/kind/kubeconfigs/kind-environment
-      MISE_ENV: kind
     steps:
       - name: Change Host Kernel Watcher Limits
         run: |
@@ -81,52 +78,49 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./clusters/kind
       - name: Install project dependencies
-        run: |
-          mise run install:dev
+        run: mise run install:dev
       - name: Create Kind cluster
-        run: |
-          mise run create:cluster:environment
+        run: mise run create:cluster:environment
+        working-directory: ./clusters/kind
       - name: Run Cloud Provider
         run: |
           mise run start:provider &
           sleep 10
+        working-directory: ./clusters/kind
       - name: Configure environment
         run: uv run itbench configure environment
       - name: Run Molecule tests
-        run: |
-          mise run test:molecule:faults:${{ matrix.group }}
+        run: mise run test:molecule:faults:${{ matrix.group }}
       - name: Destroy Kind cluster
-        run: |
-          mise run destroy:cluster:environment
-  sre-waiters:
-    name: SRE Waiters Tests
+        run: mise run destroy:cluster:environment
+        working-directory: ./clusters/kind
+
+  waiters:
+    name: Waiters Tests
     needs: changes
     if: needs.changes.outputs.molecule-waiters == 'true'
     runs-on: ubuntu-26.04
     env:
       KUBECONFIG: ${{ github.workspace }}/clusters/kind/kubeconfigs/kind-environment
-      MISE_ENV: kind
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./clusters/kind
       - name: Install project dependencies
-        run: |
-          mise run install:dev
+        run: mise run install:dev
       - name: Create Kind cluster
-        run: |
-          mise run create:cluster:environment
+        run: mise run create:cluster:environment
+        working-directory: ./clusters/kind
       - name: Configure environment
         run: uv run itbench configure environment
       - name: Run Molecule tests
-        run: |
-          mise run test:molecule:waiters
+        run: mise run test:molecule:waiters
       - name: Destroy Kind cluster
-        run: |
-          mise run destroy:cluster:environment
+        run: mise run destroy:cluster:environment
+        working-directory: ./clusters/kind
 
   # Make this the only required status check: jobs skipped by `changes` count as passed, a failure or cancellation does not.
   ci-passed:
@@ -134,9 +128,9 @@ jobs:
     if: always()
     needs:
       - changes
-      - agents
-      - sre-faults
-      - sre-waiters
+      - agents-access-control
+      - fault-injections
+      - waiters
     runs-on: ubuntu-slim
     steps:
       - name: Check job results

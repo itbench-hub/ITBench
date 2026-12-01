@@ -1,37 +1,46 @@
-FROM registry.access.redhat.com/ubi10/python-314-minimal:10.3-1795234906@sha256:6a3ac934913b426ccf9a9d8406084e47044ef8da88a6722a3acc60ac990595c3
+FROM registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796082554@sha256:efc1809513c1aa04dd47391d475daef594d386c9f7400a2d35ec0e8a3a25f257
 
 COPY --from=ghcr.io/jdx/mise:2026.11.16@sha256:73f5e8ef98aa76ca8442309cbb301100372d9f187c3643a737138ca8601dfacf /usr/local/bin/mise /usr/local/bin/mise
 
 USER 0
 
-# Install system dependencies
-RUN microdnf -y update && \
-    microdnf -y install ca-certificates && \
-    microdnf clean all
+# ubi-minimal has no home directory or writable workspace for the unprivileged user.
+# mise keeps its tools (including Python) under HOME. Group 0 gets the owner's permissions
+# so the image also runs under an arbitrary uid.
+ENV HOME=/home/itbench
+
+RUN mkdir -p /home/itbench /itbench && \
+    chown 1001:0 /home/itbench /itbench && \
+    chmod g=u /home/itbench /itbench
 
 USER 1001
 
 WORKDIR /itbench
 
-# Install the pinned tools (uv, helm) with mise
-COPY mise.toml mise.toml
+# Install the pinned tools (python, uv, helm) with mise.
+# mise.minimal.toml leaves out the development-only tools
+COPY mise.minimal.toml mise.toml
+COPY mise.minimal.lock mise.lock
 
 RUN mise trust && \
     mise install
 
 # Install Python dependencies using uv lockfile
-COPY pyproject.toml uv.lock requirements.yaml ./
+COPY pyproject.toml pyproject.toml
+COPY uv.lock uv.lock
+
+COPY requirements.yaml requirements.yaml
 
 RUN mise exec -- uv sync --frozen --no-dev --no-install-project
 
 # Copy project source and scenario data
-COPY src/ ./src/
-COPY inventory/ ./inventory/
-COPY project/ ./project/
-COPY scenarios/ ./scenarios/
-COPY library/ ./library/
+COPY src/ src/
+COPY inventory/ inventory/
+COPY project/ project/
+COPY scenarios/ scenarios/
+COPY library/ library/
 
-COPY README.md ./
+COPY README.md README.md
 
 # Install itbench package into environment
 RUN mise exec -- uv sync --frozen --no-dev

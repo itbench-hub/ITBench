@@ -44,7 +44,7 @@ make group-vars
 ```
 
 >[!TIP]
->If using [our kops setup](../../clusters/kops/README.md), run `mise -E kops run export:stack:aws` to export the kubeconfig files to `clusters/kops/kubeconfigs/`, then point the [`stack.yaml`](../../inventory/group_vars/runner/stack.yaml) group variables at them. If using [our kind setup](../../clusters/kind/README.md), the default group variables made at creation will suffice.
+>If using [our kops setup](../../clusters/kops/README.md), run `mise run export:stack:aws` from `clusters/kops` to export the kubeconfig files to `clusters/kops/kubeconfigs/`, then point the [`stack.yaml`](../../inventory/group_vars/runner/stack.yaml) group variables at them. If using [our kind setup](../../clusters/kind/README.md), the default group variables made at creation will suffice.
 
 >[!WARNING]
 >If the group variables were already created as a part of development or running the SRE and FinOps scenarios beforehand, skip this step. Running the command will override the existing files.

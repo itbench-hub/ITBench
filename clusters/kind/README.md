@@ -18,12 +18,13 @@
 ## Installation
 
 >[!NOTE]
->Kind and Cloud Provider Kind are installed and managed by mise. Run the following command from the root of the repository to install them. Neither tool needs to be installed independently of this process.
+>Kind and Cloud Provider Kind are installed and managed by mise. Run the following commands from the `clusters/kind` directory to install them. Neither tool needs to be installed independently of this process.
 >```shell
->mise -E kind install
+>cd clusters/kind
+>mise install
 >```
 >
->The `kind` environment can be made the default for a shell session with `export MISE_ENV=kind`, which allows the `-E kind` flag to be omitted from the commands below.
+>All `mise` commands below are run from the `clusters/kind` directory.
 
 ### MacOS ([Homebrew](https://brew.sh/))
 
@@ -125,14 +126,14 @@ uv run itbench check resources localhost --only environment
 
 #### Creation
 
-1. Run the following command from the root of the repository to create a Kind cluster:
+1. Run the following command from the `clusters/kind` directory to create a Kind cluster:
 ```shell
-mise -E kind run create:cluster:orchestrator
+mise run create:cluster:orchestrator
 ```
 
 2. Open a new terminal window and run the following command to start the Cloud Provider Kind
 ```shell
-mise -E kind run start:provider
+mise run start:provider
 ```
 
 #### Deletion
@@ -141,21 +142,21 @@ mise -E kind run start:provider
 
 2. Run the following command to destroy a Kind cluster
 ```shell
-mise -E kind run destroy:cluster:orchestrator
+mise run destroy:cluster:orchestrator
 ```
 
 ### Environment Cluster
 
 #### Creation
 
-1. Run the following command from the root of the repository to create a Kind cluster:
+1. Run the following command from the `clusters/kind` directory to create a Kind cluster:
 ```shell
-mise -E kind run create:cluster:environment
+mise run create:cluster:environment
 ```
 
 2. Open a new terminal window and run the following command to start the Cloud Provider Kind
 ```shell
-mise -E kind run start:provider
+mise run start:provider
 ```
 
 #### Deletion
@@ -164,20 +165,20 @@ mise -E kind run start:provider
 
 2. Run the following command to destroy a Kind cluster
 ```shell
-mise -E kind run destroy:cluster:environment
+mise run destroy:cluster:environment
 ```
 
 ## Testing
 
-The Kind integration tests live in [`tests/integration/kind`](../../tests/integration/kind). They need the following:
+The Kind integration tests are shell scripts in [`tests/integration`](./tests/integration). Each script passes or fails on its own, and the task fails if any of them fail. They need the following:
 
 - A running cluster, with `KUBECONFIG` exported.
-- Cloud Provider Kind running in another terminal (`test_load_balancers.py`).
+- Cloud Provider Kind running in another terminal (`load-balancers.sh`).
 
-Run them with:
+Run them from the `clusters/kind` directory with:
 
 ```shell
-mise -E kind run test:integration:kind
+mise run test:integration
 ```
 
 ## Troubleshooting
