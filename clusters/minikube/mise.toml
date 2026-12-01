@@ -1,9 +1,8 @@
 [tools]
-"aqua:minikube" = "1.39.0"
+"aqua:kubernetes/minikube" = "1.39.0"
 
 [tasks."create:cluster:environment"]
 description = "Create the local environment Minikube cluster and export its kubeconfig"
-dir = "{{config_root}}/clusters/minikube"
 run = [
     "uv run itbench check resources localhost --only environment",
     "mkdir -p kubeconfigs",
@@ -14,7 +13,6 @@ run = [
 
 [tasks."create:cluster:orchestrator"]
 description = "Create the local orchestrator Minikube cluster and export its kubeconfig"
-dir = "{{config_root}}/clusters/minikube"
 run = [
     "uv run itbench check resources localhost --only orchestrator",
     "mkdir -p kubeconfigs",
@@ -25,7 +23,6 @@ run = [
 
 [tasks."destroy:cluster:environment"]
 description = "Delete the local environment Minikube cluster and its exported kubeconfig"
-dir = "{{config_root}}/clusters/minikube"
 run = [
     "KUBECONFIG=kubeconfigs/minikube-environment minikube delete -p minikube-environment",
     "rm -f kubeconfigs/minikube-environment",
@@ -33,7 +30,6 @@ run = [
 
 [tasks."destroy:cluster:orchestrator"]
 description = "Delete the local orchestrator Minikube cluster and its exported kubeconfig"
-dir = "{{config_root}}/clusters/minikube"
 run = [
     "KUBECONFIG=kubeconfigs/minikube-orchestrator minikube delete -p minikube-orchestrator",
     "rm -f kubeconfigs/minikube-orchestrator",
@@ -47,6 +43,13 @@ run = "minikube tunnel -p minikube-environment"
 description = "Run the Minikube tunnel in the foreground to allocate Load Balancer IP addresses"
 run = "minikube tunnel -p minikube-environment --cleanup"
 
-[tasks."test:integration:minikube"]
-description = "Run integration tests against the Minikube cluster"
-run = "uv run --group dev pytest --integration -m integration -v tests/integration/minikube"
+[tasks."test:integration"]
+description = "Run the integration tests against the Minikube cluster"
+run = '''
+failed=0
+for test in tests/integration/*.sh; do
+  echo "=== $test"
+  if bash "$test"; then echo "PASS $test"; else echo "FAIL $test"; failed=1; fi
+done
+exit $failed
+'''

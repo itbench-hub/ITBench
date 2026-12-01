@@ -5,7 +5,7 @@ A quick start for creating ITBench clusters on [Amazon Web Services (AWS)](https
 >[!NOTE]
 >This is a quick start, not a general kOps wrapper. It supports AWS only. kOps can create clusters on other clouds, but ITBench does not test or support them here. For a more customizable experience, please consult the [kOps documentation](https://kops.sigs.k8s.io/getting_started/install/).
 
-The `itbench-kops` command-line tool in [`src/itbench_kops`](./src/itbench_kops/) does the work. [mise](https://mise.jdx.dev/) installs the tools it needs and sets its settings, so you run everything through `mise -E kops run <task>` from the root of the repository.
+The `itbench-kops` command-line tool in [`src/itbench_kops`](./src/itbench_kops/) does the work. [mise](https://mise.jdx.dev/) installs the tools it needs and sets its settings, so you run everything through `mise run <task>` from the `clusters/kops` directory.
 
 ## What it does
 
@@ -18,20 +18,21 @@ The `itbench-kops` command-line tool in [`src/itbench_kops`](./src/itbench_kops/
 
 ## Required Software
 
-All required tools are installed by [mise](https://mise.jdx.dev/). Please use our [kOps configuration](./../../mise.kops.toml) to get the correct and tested versions.
+All required tools are installed by [mise](https://mise.jdx.dev/). Please use our [kOps configuration](./mise.toml) to get the correct and tested versions.
 
 You also need an AWS account and credentials that can create the resources described under [AWS permissions](#aws-permissions).
 
 ## Setup
 
-All commands are run from the root of the repository.
+All commands are run from the `clusters/kops` directory.
 
 1. Install the tools:
 ```shell
-mise -E kops install
+cd clusters/kops
+mise install
 ```
 
-2. Choose a name for the S3 bucket that holds the kOps state, and put it in `.env.kops.local` in the root of the repository. The file is ignored by git.
+2. Choose a name for the S3 bucket that holds the kOps state, and put it in `.env.kops` in the `clusters/kops` directory. The file is ignored by git.
 ```shell
 ITBENCH_CLUSTER_BUCKET=<bucket name>
 ```
@@ -41,12 +42,12 @@ ITBENCH_CLUSTER_BUCKET=<bucket name>
 
 3. Configure the AWS CLI:
 ```shell
-mise -E kops run configure:aws
+mise run configure:aws
 ```
 
 ### Settings
 
-Settings are environment variables. Put the ones you want to change in `.env.kops.local` next to the bucket name. `itbench-kops --help` lists them too.
+Settings are environment variables. Put the ones you want to change in `.env.kops` next to the bucket name. `itbench-kops --help` lists them too.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
@@ -61,7 +62,7 @@ Settings are environment variables. Put the ones you want to change in `.env.kop
 The cluster names are `<prefix>-environment-1-aws.k8s.local` for a standalone environment, `<prefix>-orchestrator-aws.k8s.local` for a standalone orchestrator, and `<prefix>-stack-orchestrator-aws.k8s.local` and `<prefix>-stack-environment-<n>-aws.k8s.local` for a stack. A stack never shares a name with a standalone cluster, so the two can exist side by side.
 
 >[!WARNING]
->`delete` and `export` act on the clusters that the current settings describe, not on whatever is in the state bucket. If you create a stack and then change `ITBENCH_CLUSTER_ENVIRONMENTS` or `ITBENCH_CLUSTER_NAME_PREFIX`, `destroy:stack:aws` does not see the clusters created with the old values, and they keep running and costing money. Use the same settings for `create`, `export` and `destroy`, and check with `mise -E kops run list:clusters:aws` that nothing is left.
+>`delete` and `export` act on the clusters that the current settings describe, not on whatever is in the state bucket. If you create a stack and then change `ITBENCH_CLUSTER_ENVIRONMENTS` or `ITBENCH_CLUSTER_NAME_PREFIX`, `destroy:stack:aws` does not see the clusters created with the old values, and they keep running and costing money. Use the same settings for `create`, `export` and `destroy`, and check with `mise run list:clusters:aws` that nothing is left.
 
 ## Cluster sizes
 
@@ -97,16 +98,16 @@ Every cluster gets its own VPC.
 | `list:clusters:aws` | List the clusters in the state bucket |
 | `validate:cluster:aws <name>` | Validate a cluster by name |
 
-Run them with `mise -E kops run <task>`.
+Run them with `mise run <task>`.
 
 ### Creating clusters
 
 ```shell
-mise -E kops run create:cluster:environment:aws
+mise run create:cluster:environment:aws
 ```
 or, for a stack:
 ```shell
-mise -E kops run create:stack:aws
+mise run create:stack:aws
 ```
 
 Creation does this, in order:
@@ -120,11 +121,11 @@ Each log line starts with the name of its cluster, so the output of parallel clu
 
 To use a cluster from a terminal:
 ```shell
-export KUBECONFIG=$(pwd)/clusters/kops/kubeconfigs/<cluster name>
+export KUBECONFIG=$(pwd)/kubeconfigs/<cluster name>
 kubectl get nodes
 ```
 
-The kubeconfigs are written to `clusters/kops/kubeconfigs/`, which is ignored by git. To point the SRE scenarios or [AWX](../../documentation/getting-started/awx.md) at a stack, export its kubeconfigs with `mise -E kops run export:stack:aws` and use the files in that directory.
+The kubeconfigs are written to `clusters/kops/kubeconfigs/`, which is ignored by git. To point the SRE scenarios or [AWX](../../documentation/getting-started/awx.md) at a stack, export its kubeconfigs with `mise run export:stack:aws` and use the files in that directory.
 
 >[!NOTE]
 >The exported admin kubeconfigs expire after 18 hours. Export them again with the `export` task when they stop working.
@@ -139,11 +140,11 @@ Creation is safe to repeat. A cluster that is already in the state bucket is not
 ### Deleting clusters
 
 ```shell
-mise -E kops run destroy:cluster:environment:aws
+mise run destroy:cluster:environment:aws
 ```
 or:
 ```shell
-mise -E kops run destroy:stack:aws
+mise run destroy:stack:aws
 ```
 
 This deletes each cluster and its VPC and leaves the state bucket. Deleting a cluster that does not exist is not an error: the tool logs that there was nothing to delete.
@@ -183,21 +184,21 @@ On top of this, kOps needs permissions to create and delete the cluster resource
 
 ### Settings are ignored
 
-Settings go in `.env.kops.local` in the root of the repository, and tasks must be run with `-E kops` (`mise -E kops run ...`). To see what mise passes to the tool:
+Settings go in `.env.kops` in the `clusters/kops` directory, and tasks must be run from that directory. To see what mise passes to the tool:
 ```shell
-mise -E kops env | grep ITBENCH_CLUSTER
+mise env | grep ITBENCH_CLUSTER
 ```
 
 ### The S3 bucket
 
-- `ITBENCH_CLUSTER_BUCKET is not set`: add it to `.env.kops.local`.
+- `ITBENCH_CLUSTER_BUCKET is not set`: add it to `.env.kops`.
 - `Access to S3 bucket ... was denied (403)`: the bucket exists but is not yours, or your credentials lack permission, or it is in another region. S3 bucket names are global, so choose another name.
 
 ### Cluster validation errors
 
 Before use, a kOps cluster must pass validation. Creation does this and waits up to 20 minutes. If it fails, the creation task fails. You can check the cluster again at any time:
 ```shell
-mise -E kops run validate:cluster:aws <cluster name>
+mise run validate:cluster:aws <cluster name>
 ```
 
 >[!NOTE]
@@ -213,16 +214,16 @@ When the tool finds such resources in the cluster's VPC, it adds the commands to
 
 ```
 Delete the endpoint:
-    mise -E kops exec -- aws ec2 delete-vpc-endpoints --vpc-endpoint-ids <vpce-id>
+    mise exec -- aws ec2 delete-vpc-endpoints --vpc-endpoint-ids <vpce-id>
 Delete the security group. Until the endpoint is gone this fails, so retry it after about two minutes:
-    mise -E kops exec -- aws ec2 delete-security-group --group-id <sg-id>
+    mise exec -- aws ec2 delete-security-group --group-id <sg-id>
 ```
 
 Run them, then run the same destroy task again. The second run finishes within a minute. Repeating a delete is safe.
 
 If the error does not name resources like these, something else is in the way. Look at what remains in the VPC in the AWS console, or run kOps directly with more logging:
 ```shell
-mise -E kops exec -- kops delete cluster --name <cluster name> --yes -v 2
+mise exec -- kops delete cluster --name <cluster name> --yes -v 2
 ```
 
 ### Interrupting a run
@@ -243,10 +244,10 @@ The tool does not clean up after anyone, so a forgotten cluster keeps costing mo
 
 The unit tests do not need AWS or kOps:
 ```shell
-mise -E kops run test:unit:cli
+mise run test:unit:cli
 ```
 
 A test that runs the real `kops` binary against a local state store (no AWS) checks that kOps still reports an empty state bucket the way the tool expects:
 ```shell
-mise -E kops run test:integration:cli
+mise run test:integration:cli
 ```

@@ -175,7 +175,7 @@ class KOps:
             )
         except FileNotFoundError as error:
             raise KOpsError(
-                "The 'kops' binary was not found. Run this through mise: mise -E kops run <task>."
+                "The 'kops' binary was not found. Run this through mise: mise run <task> from clusters/kops."
             ) from error
         except subprocess.TimeoutExpired as error:
             raise KOpsError(f"Timed out after {timeout}s: kops {' '.join(args[:2])}") from error

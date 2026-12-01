@@ -17,12 +17,13 @@
 ## Installation
 
 >[!NOTE]
->Minikube is installed and managed by mise. Run the following command from the root of the repository to install it. It does not need to be installed independently of this process.
+>Minikube is installed and managed by mise. Run the following commands from the `clusters/minikube` directory to install it. It does not need to be installed independently of this process.
 >```shell
->mise -E minikube install
+>cd clusters/minikube
+>mise install
 >```
 >
->The `minikube` environment can be made the default for a shell session with `export MISE_ENV=minikube`, which allows the `-E minikube` flag to be omitted from the commands below.
+>All `mise` commands below are run from the `clusters/minikube` directory.
 
 ### MacOS ([Homebrew](https://brew.sh/))
 
@@ -118,14 +119,14 @@ uv run itbench check resources localhost --only environment
 
 #### Creation
 
-1. Run the following command from the root of the repository to create a Minikube cluster:
+1. Run the following command from the `clusters/minikube` directory to create a Minikube cluster:
 ```shell
-mise -E minikube run create:cluster:orchestrator
+mise run create:cluster:orchestrator
 ```
 
 2. Open a new terminal window and run the following command to start the Minikube tunnel
 ```shell
-mise -E minikube run open:cluster:environment:tunnel
+mise run open:cluster:environment:tunnel
 ```
 
 #### Deletion
@@ -134,21 +135,21 @@ mise -E minikube run open:cluster:environment:tunnel
 
 2. Run the following command to destroy a Minikube cluster
 ```shell
-mise -E minikube run destroy:cluster:orchestrator
+mise run destroy:cluster:orchestrator
 ```
 
 ### Environment Cluster
 
 #### Creation
 
-1. Run the following command from the root of the repository to create a Minikube cluster:
+1. Run the following command from the `clusters/minikube` directory to create a Minikube cluster:
 ```shell
-mise -E minikube run create:cluster:environment
+mise run create:cluster:environment
 ```
 
 2. Open a new terminal window and run the following command to start the Minikube tunnel
 ```shell
-mise -E minikube run open:cluster:environment:tunnel
+mise run open:cluster:environment:tunnel
 ```
 
 #### Deletion
@@ -157,20 +158,20 @@ mise -E minikube run open:cluster:environment:tunnel
 
 2. Run the following command to destroy a Minikube cluster
 ```shell
-mise -E minikube run destroy:cluster:environment
+mise run destroy:cluster:environment
 ```
 
 ## Testing
 
-The Minikube integration tests live in [`tests/integration/minikube`](../../tests/integration/minikube). They need the following:
+The Minikube integration tests are shell scripts in [`tests/integration`](./tests/integration). Each script passes or fails on its own, and the task fails if any of them fail. They need the following:
 
 - A running cluster, with `KUBECONFIG` exported.
-- Minikube tunnel running in another terminal (`test_load_balancers.py`).
+- Minikube tunnel running in another terminal (`load-balancers.sh`).
 
-Run them with:
+Run them from the `clusters/minikube` directory with:
 
 ```shell
-mise -E minikube run test:integration:minikube
+mise run test:integration
 ```
 
 ## Troubleshooting

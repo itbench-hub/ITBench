@@ -75,7 +75,7 @@ class Deployment:
 
     @classmethod
     def from_environment(cls, target: Target, environ: Mapping[str, str]) -> Self:
-        """Build the deployment for a target from environment variables. mise sets them in `mise.kops.toml`.
+        """Build the deployment for a target from environment variables. mise sets them in `clusters/kops/mise.toml`.
 
         KOPS_STATE_STORE is not read: it is built from the bucket, so a stale value in the shell cannot point the
         clusters at a different bucket than the one that is checked and created.
@@ -83,13 +83,13 @@ class Deployment:
         bucket = environ.get("ITBENCH_CLUSTER_BUCKET", "")
         if not bucket:
             raise ConfigError(
-                "ITBENCH_CLUSTER_BUCKET is not set. Set it to the name of your S3 state bucket in .env.kops.local, "
-                "then run this through mise: mise -E kops run <task>."
+                "ITBENCH_CLUSTER_BUCKET is not set. Set it to the name of your S3 state bucket in .env.kops, "
+                "then run this through mise: mise run <task> from clusters/kops."
             )
         region = environ.get("AWS_REGION") or aws.configured_region()
         if not region:
             raise ConfigError(
-                "No AWS region is set. Set AWS_REGION in .env.kops.local, or set a default region with: aws configure"
+                "No AWS region is set. Set AWS_REGION in .env.kops, or set a default region with: aws configure"
             )
         name_prefix = environ.get("ITBENCH_CLUSTER_NAME_PREFIX") or DEFAULT_NAME_PREFIX
         match target:

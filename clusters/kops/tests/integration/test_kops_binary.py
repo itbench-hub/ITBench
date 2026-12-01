@@ -1,7 +1,7 @@
 """Tests that run the real kops binary against a local state store. No AWS is involved.
 
 The unit tests have to assume what kOps prints. These check the assumptions this tool depends on, so a kOps upgrade
-that changes them fails here instead of in the middle of a run. Run them with: mise -E kops run test:integration:cli
+that changes them fails here instead of in the middle of a run. Run them with: mise run test:integration:cli (from clusters/kops)
 """
 
 import shutil
@@ -14,7 +14,7 @@ from itbench_kops.kops_client import KOps
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(shutil.which("kops") is None, reason="kops is not on PATH: run through mise -E kops"),
+    pytest.mark.skipif(shutil.which("kops") is None, reason="kops is not on PATH: run through mise"),
 ]
 
 

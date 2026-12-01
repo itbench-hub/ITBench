@@ -7,7 +7,7 @@ from itbench_kops.cli.commands.delete import delete_group
 from itbench_kops.cli.commands.export import export_group
 
 EPILOG = """\b
-Settings are environment variables, which mise sets in mise.kops.toml:
+Settings are environment variables, which mise sets in clusters/kops/mise.toml:
   ITBENCH_CLUSTER_BUCKET               name of the S3 bucket that holds the kOps state, not a URL (required)
   ITBENCH_CLUSTER_NAME_PREFIX          prefix of every cluster name (default: itbench-dev)
   ITBENCH_CLUSTER_ENVIRONMENTS         environments in a stack (default: 4)

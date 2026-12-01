@@ -12,7 +12,6 @@ concurrency:
 
 env:
   KUBECONFIG: ${{ github.workspace }}/clusters/kind/kubeconfigs/kind-environment
-  MISE_ENV: kind
 
 jobs:
   changes:
@@ -39,45 +38,42 @@ jobs:
     needs: changes
     if: needs.changes.outputs.integration-clickhouse-recorder == 'true'
     runs-on: ubuntu-26.04
-    env:
-      MISE_ENV: dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./components
       - name: Test
-        run: mise run test:integration:clickhouse-recorder
+        run: mise run test:go:integration:clickhouse-recorder
+        working-directory: ./components
 
   prometheus-recorder:
     name: Prometheus Recorder Integration Tests
     needs: changes
     if: needs.changes.outputs.integration-prometheus-recorder == 'true'
     runs-on: ubuntu-26.04
-    env:
-      MISE_ENV: dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./components
       - name: Test
-        run: mise run test:integration:prometheus-recorder
+        run: mise run test:go:integration:prometheus-recorder
+        working-directory: ./components
 
   topology-writer:
     name: Topology Writer Integration Tests
     needs: changes
     if: needs.changes.outputs.integration-topology-writer == 'true'
     runs-on: ubuntu-26.04
-    env:
-      MISE_ENV: dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./components
       - name: Test
-        run: mise run test:integration:topology
+        run: mise run test:go:integration:topology
+        working-directory: ./components
 
   itbench-cli:
     name: ITBench CLI Integration Tests
@@ -88,29 +84,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./clusters/kind
       - name: Install project dependencies
-        run: |
-          mise run install:dev
+        run: mise run install:dev
       - name: Create Kind cluster
-        run: |
-          mise run create:cluster:environment
+        run: mise run create:cluster:environment
+        working-directory: ./clusters/kind
       - name: Run Cloud Provider
         run: |
           mise run start:provider &
           sleep 10
+        working-directory: ./clusters/kind
       - name: Run CLI integration tests
         run: mise run test:integration:cli
         env:
           ITBENCH_PLATFORM: kubernetes
       - name: Destroy Kind cluster
         if: always()
-        run: |
-          mise run destroy:cluster:environment
+        run: mise run destroy:cluster:environment
+        working-directory: ./clusters/kind
 
   itbench-kops-cli:
-    env:
-      MISE_ENV: kops
     name: ITBench kOps CLI Integration Tests
     needs: changes
     if: needs.changes.outputs.integration-kops-cli == 'true'
@@ -119,9 +113,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./clusters/kops
       - name: Test
-        run: mise test:integration:cli
+        run: mise run test:integration:cli
+        working-directory: ./clusters/kops
 
   kind:
     name: Kind Integration Tests
@@ -132,25 +127,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./clusters/kind
       - name: Install project dependencies
-        run: |
-          mise run install:dev
+        run: mise run install
       - name: Create Kind cluster
-        run: |
-          mise run create:cluster:environment
+        run: mise run create:cluster:environment
+        working-directory: ./clusters/kind
       - name: Run Cloud Provider
         run: |
           mise run start:provider &
           sleep 10
+        working-directory: ./clusters/kind
       - name: Run Kind integration tests
-        run: mise run test:integration:kind
-        env:
-          ITBENCH_PLATFORM: kubernetes
+        run: mise run test:integration
+        working-directory: ./clusters/kind
       - name: Destroy Kind cluster
         if: always()
-        run: |
-          mise run destroy:cluster:environment
+        run: mise run destroy:cluster:environment
+        working-directory: ./clusters/kind
 
   minikube:
     name: Minikube Integration Tests
@@ -159,30 +153,28 @@ jobs:
     runs-on: ubuntu-26.04
     env:
       KUBECONFIG: ${{ github.workspace }}/clusters/minikube/kubeconfigs/minikube-environment
-      MISE_ENV: minikube
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.7
+          working_directory: ./clusters/minikube
       - name: Install project dependencies
-        run: |
-          mise run install:dev
+        run: mise run install
       - name: Create Minikube cluster
-        run: |
-          mise run create:cluster:environment
+        run: mise run create:cluster:environment
+        working-directory: ./clusters/minikube
       - name: Start Minikube tunnel
         run: |
           mise run open:cluster:environment:tunnel &
           sleep 10
+        working-directory: ./clusters/minikube
       - name: Run Minikube integration tests
-        run: mise run test:integration:minikube
-        env:
-          ITBENCH_PLATFORM: kubernetes
+        run: mise run test:integration
+        working-directory: ./clusters/minikube
       - name: Destroy Minikube cluster
         if: always()
-        run: |
-          mise run destroy:cluster:environment
+        run: mise run destroy:cluster:environment
+        working-directory: ./clusters/minikube
 
   # Make this the only required status check: jobs skipped by `changes` count as passed, a failure or cancellation does not.
   ci-passed:
