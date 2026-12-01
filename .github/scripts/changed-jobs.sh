@@ -102,8 +102,8 @@ emit integration-cli src tests/integration/cli "${integration_conftest[@]}" \
   clusters/kind "${ansible_environment[@]}" "${python_dependencies[@]}" \
   "${mise_base[@]}"
 emit integration-kops-cli clusters/kops "${mise_base[@]}"
-emit integration-kind clusters/kind "${python_dependencies[@]}" "${mise_base[@]}"
-emit integration-minikube clusters/minikube "${python_dependencies[@]}" "${mise_base[@]}"
+emit integration-kind clusters/kind "${mise_base[@]}"
+emit integration-minikube clusters/minikube "${mise_base[@]}"
 
 # run-molecule-tests.yaml
 emit molecule-agents project/roles/agents "${molecule_environment[@]}"
