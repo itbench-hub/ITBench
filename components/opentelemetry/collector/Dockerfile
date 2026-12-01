@@ -1,6 +1,6 @@
 FROM registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796082554@sha256:efc1809513c1aa04dd47391d475daef594d386c9f7400a2d35ec0e8a3a25f257 AS certs
 
-FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796058447@sha256:80fa11f02344ce2a0b46785cd8e78bdc92bf22311004874f36d5c5cd7b0fa0a4 AS builder
+FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796141752@sha256:02110e644abc86921c5f96128c59531652482d950f5196a2d421e116d8834627 AS builder
 
 ENV CGO_ENABLED=0
 
