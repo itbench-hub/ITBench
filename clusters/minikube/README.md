@@ -108,11 +108,12 @@ kubectl cluster-info
 
 ### Resource Check
 
-The create commands first run `itbench check resources localhost` to compare the machine's CPUs and memory with the cluster's requirements. A shortfall is reported as a warning and does not stop the cluster from being created. The check can also be run on its own:
+Before creating a cluster, you can compare the machine's CPUs and memory with the cluster's requirements. This needs the ITBench CLI, so run it from the root of the repository after `mise run install`. A shortfall is reported as a warning only, and the create commands do not run the check:
 
 ```shell
 uv run itbench check resources localhost
 uv run itbench check resources localhost --only environment
+uv run itbench check resources localhost --only orchestrator
 ```
 
 ### Orchestrator Cluster
