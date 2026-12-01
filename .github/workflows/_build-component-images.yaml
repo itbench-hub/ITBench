@@ -8,6 +8,36 @@ on:
         required: false
         type: boolean
         default: false
+      clickhouse-recorder:
+        description: Whether to build the clickhouse-recorder image
+        required: false
+        type: boolean
+        default: true
+      hello-bench:
+        description: Whether to build the hello-bench images
+        required: false
+        type: boolean
+        default: true
+      opentelemetry-collector:
+        description: Whether to build the opentelemetry-collector image
+        required: false
+        type: boolean
+        default: true
+      prometheus-recorder:
+        description: Whether to build the prometheus-recorder image
+        required: false
+        type: boolean
+        default: true
+      topology-writer:
+        description: Whether to build the topology-writer image
+        required: false
+        type: boolean
+        default: true
+      bench-runner:
+        description: Whether to build the bench-runner image
+        required: false
+        type: boolean
+        default: true
     secrets:
       QUAY_USERNAME:
         required: false
@@ -16,6 +46,7 @@ on:
 
 jobs:
   clickhouse-recorder:
+    if: ${{ inputs.clickhouse-recorder }}
     uses: ./.github/workflows/_build-image.yaml
     with:
       context: components/recorders/clickhouse
@@ -33,6 +64,10 @@ jobs:
   # multi-arch manifest. These jobs are therefore inline here instead of
   # delegating to _build-image.yaml, which uses the digest-merge pattern.
   hello-bench-amd64:
+    if: ${{ inputs.hello-bench }}
+    concurrency:
+      group: ${{ inputs.push && 'release-build-hello-bench-amd64' || format('build-hello-bench-amd64-{0}-{1}', github.run_id, github.run_attempt) }}
+      cancel-in-progress: false
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout codebase
@@ -59,6 +94,10 @@ jobs:
             quay.io/it-bench/hello-bench-amd64:latest
 
   hello-bench-arm64:
+    if: ${{ inputs.hello-bench }}
+    concurrency:
+      group: ${{ inputs.push && 'release-build-hello-bench-arm64' || format('build-hello-bench-arm64-{0}-{1}', github.run_id, github.run_attempt) }}
+      cancel-in-progress: false
     runs-on: ubuntu-26.04-arm
     steps:
       - name: Checkout codebase
@@ -85,6 +124,7 @@ jobs:
             quay.io/it-bench/hello-bench-arm64:latest
 
   opentelemetry-collector:
+    if: ${{ inputs.opentelemetry-collector }}
     uses: ./.github/workflows/_build-image.yaml
     with:
       context: components/opentelemetry/collector
@@ -98,6 +138,7 @@ jobs:
       QUAY_ROBOT_TOKEN: ${{ secrets.QUAY_ROBOT_TOKEN }}
 
   prometheus-recorder:
+    if: ${{ inputs.prometheus-recorder }}
     uses: ./.github/workflows/_build-image.yaml
     with:
       context: components/recorders/prometheus
@@ -111,6 +152,7 @@ jobs:
       QUAY_ROBOT_TOKEN: ${{ secrets.QUAY_ROBOT_TOKEN }}
 
   topology-writer:
+    if: ${{ inputs.topology-writer }}
     uses: ./.github/workflows/_build-image.yaml
     with:
       context: components/telemetry/topology
@@ -124,6 +166,7 @@ jobs:
       QUAY_ROBOT_TOKEN: ${{ secrets.QUAY_ROBOT_TOKEN }}
 
   bench-runner:
+    if: ${{ inputs.bench-runner }}
     uses: ./.github/workflows/_build-image.yaml
     with:
       context: .

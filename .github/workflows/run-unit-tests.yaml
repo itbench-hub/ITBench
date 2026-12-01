@@ -1,22 +1,34 @@
 name: Run ITBench Unit Tests
 
+# Which jobs run is decided by .github/scripts/changed-jobs.sh, not by `paths:`.
 on:
   pull_request:
     branches:
       - main
-    paths:
-      - src/**
-      - tests/**
-      - pyproject.toml
-      - clusters/kops/**
 
 concurrency:
   group: ci-unit-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-slim
+    outputs:
+      unit-cli: ${{ steps.changes.outputs.unit-cli }}
+      unit-kops-cli: ${{ steps.changes.outputs.unit-kops-cli }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Detect changed jobs
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/changed-jobs.sh "$BASE_SHA" .github/workflows/run-unit-tests.yaml >> "$GITHUB_OUTPUT"
+
   itbench-cli:
     name: ITBench CLI Unit Tests
+    needs: changes
+    if: needs.changes.outputs.unit-cli == 'true'
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +39,8 @@ jobs:
         run: mise run test:unit
   itbench-kops-cli:
     name: ITBench kOps CLI Unit Tests
+    needs: changes
+    if: needs.changes.outputs.unit-kops-cli == 'true'
     runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,3 +49,20 @@ jobs:
           version: 2026.11.7
       - name: Test
         run: mise run -E kops test:unit:cli
+
+  # Make this the only required status check: jobs skipped by `changes` count as passed, a failure or cancellation does not.
+  ci-passed:
+    name: Unit Tests Passed
+    if: always()
+    needs:
+      - changes
+      - itbench-cli
+      - itbench-kops-cli
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          [[ ! " $RESULTS " =~ " failure " && ! " $RESULTS " =~ " cancelled " ]]

@@ -1,31 +1,45 @@
 name: Build and push ITBench component images
 
+# Which images are built is decided by .github/scripts/changed-jobs.sh, not by `paths:`.
+# Publishing is queued per image by job-level concurrency groups in _build-image.yaml and _build-component-images.yaml
+# (one run per image, one waiting; a newer waiting run replaces an older one). There is deliberately no workflow-level
+# group: it would drop a waiting run that built a different image than the run replacing it.
 on:
   push:
     branches:
       - main
-    paths:
-      - components/**
-      - inventory/**
-      - library/**
-      - project/**
-      - scenarios/**
-      - src/**
-      - Dockerfile
-      - pyproject.toml
-      - requirements.yaml
-      - uv.lock
-      - '!components/**/*_test.go'
-
-concurrency:
-  group: release-component-images-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-slim
+    outputs:
+      image-clickhouse-recorder: ${{ steps.changes.outputs.image-clickhouse-recorder }}
+      image-hello-bench: ${{ steps.changes.outputs.image-hello-bench }}
+      image-opentelemetry-collector: ${{ steps.changes.outputs.image-opentelemetry-collector }}
+      image-prometheus-recorder: ${{ steps.changes.outputs.image-prometheus-recorder }}
+      image-topology-writer: ${{ steps.changes.outputs.image-topology-writer }}
+      image-bench-runner: ${{ steps.changes.outputs.image-bench-runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Detect changed jobs
+        id: changes
+        env:
+          # All zeros on a new branch or force-push; the script then builds every image.
+          BASE_SHA: ${{ github.event.before }}
+        run: bash .github/scripts/changed-jobs.sh "$BASE_SHA" .github/workflows/release-component-images.yaml >> "$GITHUB_OUTPUT"
+
   build-and-push:
+    needs: changes
     uses: ./.github/workflows/_build-component-images.yaml
     with:
       push: true
+      clickhouse-recorder: ${{ needs.changes.outputs.image-clickhouse-recorder == 'true' }}
+      hello-bench: ${{ needs.changes.outputs.image-hello-bench == 'true' }}
+      opentelemetry-collector: ${{ needs.changes.outputs.image-opentelemetry-collector == 'true' }}
+      prometheus-recorder: ${{ needs.changes.outputs.image-prometheus-recorder == 'true' }}
+      topology-writer: ${{ needs.changes.outputs.image-topology-writer == 'true' }}
+      bench-runner: ${{ needs.changes.outputs.image-bench-runner == 'true' }}
     secrets:
       QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
       QUAY_ROBOT_TOKEN: ${{ secrets.QUAY_ROBOT_TOKEN }}

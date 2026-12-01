@@ -1,27 +1,10 @@
 name: Run ITBench End-To-End Tests
 
+# Which jobs run is decided by .github/scripts/changed-jobs.sh, not by `paths:`.
 on:
   pull_request:
     branches:
       - main
-    paths:
-      - mise*.toml
-      - project/roles/applications/tasks/install_*.yaml
-      - project/roles/cluster/**
-      - project/roles/faults/**
-      - project/roles/recorders/**
-      - project/roles/tools/tasks/install_*.yaml
-      - project/roles/waiters/**
-      - project/manage_environment.yaml
-      - project/manage_faults.yaml
-      - src/itbench/cli/commands/deploy/**
-      - src/itbench/cli/commands/inject/**
-      - src/itbench/cli/commands/remove/**
-      - src/itbench/cli/commands/undeploy/**
-      - src/itbench/cli/playbook.py
-      - src/itbench/utils/runner.py
-      - pyproject.toml
-      - requirements.yaml
 
 concurrency:
   group: ci-e2e-${{ github.ref }}
@@ -32,7 +15,22 @@ env:
   MISE_ENV: kind
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-slim
+    outputs:
+      e2e: ${{ steps.changes.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Detect changed jobs
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/changed-jobs.sh "$BASE_SHA" .github/workflows/run-e2e-tests.yaml >> "$GITHUB_OUTPUT"
+
   finops:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-26.04
     steps:
       - name: Change Host Kernel Watcher Limits
@@ -65,6 +63,8 @@ jobs:
         run: |
           mise run destroy:cluster:environment
   sre:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-26.04
     steps:
       - name: Change Host Kernel Watcher Limits
@@ -102,3 +102,20 @@ jobs:
       - name: Destroy Kind cluster
         run: |
           mise run destroy:cluster:environment
+
+  # Make this the only required status check: jobs skipped by `changes` count as passed, a failure or cancellation does not.
+  ci-passed:
+    name: End-To-End Tests Passed
+    if: always()
+    needs:
+      - changes
+      - finops
+      - sre
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          [[ ! " $RESULTS " =~ " failure " && ! " $RESULTS " =~ " cancelled " ]]

@@ -1,0 +1,91 @@
+name: Lint ITBench files
+
+# Which jobs run is decided by .github/scripts/changed-jobs.sh, not by `paths:`.
+on:
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ci-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-slim
+    outputs:
+      lint-ansible: ${{ steps.changes.outputs.lint-ansible }}
+      lint-go: ${{ steps.changes.outputs.lint-go }}
+      lint-python: ${{ steps.changes.outputs.lint-python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Detect changed jobs
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/changed-jobs.sh "$BASE_SHA" .github/workflows/lint.yaml >> "$GITHUB_OUTPUT"
+
+  ansible:
+    name: Lint playbooks and roles
+    needs: changes
+    if: needs.changes.outputs.lint-ansible == 'true'
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.11.7
+      - name: Install project dependencies
+        run: |
+          mise run install:dev
+      - name: Lint playbooks and roles
+        uses: ansible/ansible-lint@b5609548ec49df35aabb89b6cb71de8f398cd195 # v26.11.1
+        with:
+          setup_python: "false"
+
+  go:
+    name: Lint Go
+    needs: changes
+    if: needs.changes.outputs.lint-go == 'true'
+    runs-on: ubuntu-slim
+    env:
+      MISE_ENV: dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.11.7
+      - name: Lint
+        run: mise run lint:go
+
+  python:
+    name: Lint Python
+    needs: changes
+    if: needs.changes.outputs.lint-python == 'true'
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.11.7
+      - name: Lint
+        run: mise run lint:python
+
+  # Make this the only required status check: jobs skipped by `changes` count as passed, a failure or cancellation does not.
+  ci-passed:
+    name: Lint Passed
+    if: always()
+    needs:
+      - changes
+      - ansible
+      - go
+      - python
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          [[ ! " $RESULTS " =~ " failure " && ! " $RESULTS " =~ " cancelled " ]]
