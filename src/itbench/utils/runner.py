@@ -96,6 +96,9 @@ def run_playbook(
         cmdline_args += ["--tags", ",".join(tags)]
 
     envvars = dict(os.environ)
+    ansible_cfg = repository.root / "ansible.cfg"
+    if ansible_cfg.exists():
+        envvars.setdefault("ANSIBLE_CONFIG", str(ansible_cfg))
     if kubeconfig:
         envvars["K8S_AUTH_KUBECONFIG"] = str(kubeconfig)
 

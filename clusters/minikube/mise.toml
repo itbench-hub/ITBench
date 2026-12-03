@@ -1,11 +1,13 @@
 [tools]
+"aqua:astral-sh/uv" = "0.13.10"
 "aqua:kubernetes/minikube" = "1.39.0"
 
 [tasks."create:cluster:environment"]
-description = "Create the local environment Minikube cluster and export its kubeconfig"
+description = "Create and configure the local environment Minikube cluster and export its kubeconfig"
 run = [
     "mkdir -p kubeconfigs",
-    'KUBECONFIG=kubeconfigs/minikube-environment minikube start -p minikube-environment --cni=cilium --nodes 2 --extra-config=kube-proxy.metrics-bind-address="0.0.0.0:10249" --extra-config=controller-manager.bind-address="0.0.0.0" --extra-config=controller-manager.authorization-always-allow-paths="/metrics" --extra-config=scheduler.bind-address="0.0.0.0" --extra-config=scheduler.authorization-always-allow-paths="/metrics"',
+    'KUBECONFIG=kubeconfigs/minikube-environment minikube start -p minikube-environment --cni=cilium --nodes 3 --extra-config=kube-proxy.metrics-bind-address="0.0.0.0:10249" --extra-config=controller-manager.bind-address="0.0.0.0" --extra-config=controller-manager.authorization-always-allow-paths="/metrics" --extra-config=scheduler.bind-address="0.0.0.0" --extra-config=scheduler.authorization-always-allow-paths="/metrics"',
+    "uv run --project ../.. --no-dev itbench configure environment --kubeconfig kubeconfigs/minikube-environment",
     'echo "Run the following command to access the cluster (minikube-environment) using kubectl:"',
     'echo "export KUBECONFIG=$PWD/kubeconfigs/minikube-environment"',
 ]

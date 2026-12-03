@@ -1,0 +1,64 @@
+---
+- name: Verify that fault injection succeeded
+  hosts:
+    - localhost
+  tasks:
+    - name: Retrieve ConfigMaps
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        namespace: degraded-etcd-database-storage-test
+        label_selectors:
+          - app.kubernetes.io/component in (database, storage, processor)
+      register: faults_configmaps
+
+    - name: Validate ConfigMaps were created
+      ansible.builtin.assert:
+        that:
+          - faults_configmaps.resources | length == 3
+        fail_msg: Expected 3 ConfigMaps to be created. Fault injection may have failed.
+        success_msg: ConfigMaps created successfully.
+
+    - name: Retrieve injection record
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        name: injection-0-0-degraded-etcd-database-storage
+        namespace: degraded-etcd-database-storage-test
+      register: faults_injection_configmap
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - faults_injection_configmap.resources | ansible.builtin.length == 1
+          - '_record.fault == {"group": 0, "id": "degraded-etcd-database-storage", "index": 0}'
+          - _record.targets == [_deployment]
+          - _record.objects | ansible.builtin.length == 3
+          - '_record.objects[0] == _database_config | ansible.builtin.combine({"action": "created"})'
+          - '_record.objects[1] == _storage_config | ansible.builtin.combine({"action": "created"})'
+          - '_record.objects[2] == _offline_config | ansible.builtin.combine({"action": "created"})'
+          - _record.updatedAt | ansible.builtin.length == 1
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _deployment:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: test-workload
+          namespace: degraded-etcd-database-storage-test
+        _database_config:
+          apiVersion: v1
+          kind: ConfigMap
+          name: test-workload-database-config
+          namespace: degraded-etcd-database-storage-test
+        _storage_config:
+          apiVersion: v1
+          kind: ConfigMap
+          name: test-workload-storage-config
+          namespace: degraded-etcd-database-storage-test
+        _offline_config:
+          apiVersion: v1
+          kind: ConfigMap
+          name: test-workload-offline-config
+          namespace: degraded-etcd-database-storage-test
+        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"

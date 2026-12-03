@@ -18,6 +18,7 @@ AGENT_BUNDLE_SECRET = "itbench-agent-bundle"  # pragma: allowlist secret
 AGENT_BUNDLE_NAMESPACE = "itbench-mcp-servers"
 INJECT_NAMESPACE_LABEL_SELECTOR = "itbench.io/inject=true"
 MIN_TOKEN_MINUTES = 10  # The API server rejects shorter ServiceAccount token lifetimes.
+SANDBOX_NODE_LABEL_KEY = "itbench.io/sandbox"
 SANDBOX_NODE_TAINT_KEY = "itbench.io/sandbox"
 SANDBOX_NODE_TAINT_EFFECT = "NoSchedule"
 CONTROL_PLANE_LABEL = "node-role.kubernetes.io/control-plane"
@@ -52,9 +53,10 @@ def taint_sandbox_nodes() -> None:
       - 3 worker nodes: 1 tool node, 2 sandbox nodes.
       - 4+ worker nodes: 2 tool nodes, (N - 2) sandbox nodes.
 
-    Sandbox nodes get the ``itbench.io/sandbox=true:NoSchedule`` taint. Tool nodes have it removed,
-    so running this again after the cluster changes converges on the same layout. Taints that
-    ITBench does not own are left alone.
+    Sandbox nodes get the ``itbench.io/sandbox=true:NoSchedule`` taint and the ``itbench.io/sandbox=true``
+    label. Tool nodes have the taint removed and get the label ``itbench.io/sandbox=false``, so running
+    this again after the cluster changes converges on the same layout. Taints that ITBench does not own
+    are left alone.
 
     Raises:
         RuntimeError: If there are fewer than 2 worker nodes available.
@@ -78,9 +80,16 @@ def taint_sandbox_nodes() -> None:
             for taint in (node.spec.taints or [])
             if taint.key != SANDBOX_NODE_TAINT_KEY
         ]
-        if index < node_count - non_sandbox_node_count:
+        is_sandbox = index < node_count - non_sandbox_node_count
+        if is_sandbox:
             taints.append({"key": SANDBOX_NODE_TAINT_KEY, "value": "true", "effect": SANDBOX_NODE_TAINT_EFFECT})
-        core_api.patch_node(node.metadata.name, {"spec": {"taints": taints or None}})
+        core_api.patch_node(
+            node.metadata.name,
+            {
+                "metadata": {"labels": {SANDBOX_NODE_LABEL_KEY: "true" if is_sandbox else "false"}},
+                "spec": {"taints": taints or None},
+            },
+        )
 
 
 def configure_environment(kubeconfig: str) -> None:

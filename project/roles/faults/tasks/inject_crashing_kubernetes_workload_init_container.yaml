@@ -1,7 +1,23 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
 - name: Create ConfigMap
   kubernetes.core.k8s:
@@ -9,9 +25,9 @@
       apiVersion: v1
       kind: ConfigMap
       metadata:
-        labels: "{{ faults_kubernetes_object.metadata.labels | ansible.builtin.default({}) }}"
-        name: "{{ faults_kubernetes_object.metadata.name }}-config"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        labels: "{{ faults_target_workload.resources[0].metadata.labels | ansible.builtin.default({}) }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       data:
         config: |-
           {
@@ -45,15 +61,16 @@
           if __name__ == "__main__":
               main()
     state: present
+  register: faults_target_config_map
 
 - name: Update workload init containers
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
@@ -83,13 +100,29 @@
                   items:
                     - key: config
                       path: config.json
-                  name: "{{ faults_kubernetes_object.metadata.name }}-config"
+                  name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
                 name: config
               - configMap:
                   defaultMode: 0755
                   items:
                     - key: script
                       path: load_config.py
-                  name: "{{ faults_kubernetes_object.metadata.name }}-config"
+                  name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
                 name: scripts
     state: patched
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_objects:
+      - action: created
+        apiVersion: "{{ faults_target_config_map.result.apiVersion }}"
+        kind: "{{ faults_target_config_map.result.kind }}"
+        name: "{{ faults_target_config_map.result.metadata.name }}"
+        namespace: "{{ faults_target_config_map.result.metadata.namespace }}"
+      - action: modified
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

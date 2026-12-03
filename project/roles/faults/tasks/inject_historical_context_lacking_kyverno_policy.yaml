@@ -1,7 +1,23 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
 # The workload is made non-compliant before the policy exists, and the rollout is awaited. Otherwise an admission review
 # of the workload (the patch itself, or the Deployment controller updating the object afterwards) would give the
@@ -10,11 +26,11 @@
 - name: Make the root filesystem of one workload container writable
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
@@ -24,10 +40,11 @@
                   readOnlyRootFilesystem: false
     state: patched
     wait: true
+  register: faults_target_workload_update
   vars:
     container: >-
       {{
-        faults_kubernetes_object.spec.template.spec.containers |
+        faults_target_workload.resources[0].spec.template.spec.containers |
         ansible.builtin.random(seed=random_fault_injection_seed)
       }}
   when:
@@ -45,7 +62,7 @@
           "app.kubernetes.io/part-of": itbench
           "itbench.io/layer": application
         name: require-read-only-root-filesystem
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         evaluation:
           background:
@@ -60,9 +77,9 @@
                 - CREATE
                 - UPDATE
               resourceNames:
-                - "{{ faults_kubernetes_object.metadata.name }}"
+                - "{{ faults_target_workload.resources[0].metadata.name }}"
               resources:
-                - "{{ faults_kubernetes_object.kind | ansible.builtin.lower }}s"
+                - "{{ faults_target_workload.resources[0].kind | ansible.builtin.lower }}s"
         validationActions:
           - Audit
         validations:
@@ -73,3 +90,27 @@
               container.securityContext.readOnlyRootFilesystem)
             message: Every container must use a read-only root filesystem.
     state: present
+  register: faults_target_policy
+
+# The workload is only listed when the patch above ran and changed it.
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    _workload_objects:
+      - action: modified
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+    _policy_objects:
+      - action: created
+        apiVersion: "{{ faults_target_policy.result.apiVersion }}"
+        kind: "{{ faults_target_policy.result.kind }}"
+        name: "{{ faults_target_policy.result.metadata.name }}"
+        namespace: "{{ faults_target_policy.result.metadata.namespace }}"
+    faults_record_objects: >-
+      {{
+        (_workload_objects if faults_target_workload_update is ansible.builtin.changed else []) +
+        _policy_objects
+      }}

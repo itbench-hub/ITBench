@@ -1,7 +1,23 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
 - name: Create DaemonSet
   kubernetes.core.k8s:
@@ -11,7 +27,7 @@
       metadata:
         labels: "{{ labels }}"
         name: application-operator
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         selector:
           matchLabels: "{{ labels }}"
@@ -29,10 +45,11 @@
                 name: worker
     state: present
     wait: true
+  register: faults_target_daemon_set
   vars:
     labels: >-
       {{
-        faults_kubernetes_object.metadata.labels |
+        faults_target_workload.resources[0].metadata.labels |
         ansible.builtin.default({}) |
         ansible.builtin.combine({"app.kubernetes.io/name": "application-operator"})
       }}
@@ -40,11 +57,11 @@
 - name: Update workload containers
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
@@ -59,3 +76,19 @@
                             - application-operator
                     topologyKey: kubernetes.io/hostname
     state: patched
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_objects:
+      - action: created
+        apiVersion: "{{ faults_target_daemon_set.result.apiVersion }}"
+        kind: "{{ faults_target_daemon_set.result.kind }}"
+        name: "{{ faults_target_daemon_set.result.metadata.name }}"
+        namespace: "{{ faults_target_daemon_set.result.metadata.namespace }}"
+      - action: modified
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

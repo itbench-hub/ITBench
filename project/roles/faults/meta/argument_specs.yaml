@@ -7,9 +7,16 @@ argument_specs:
     description:
       - Each injection task runs `tasks/inject_<id>.yaml`, with dashes in the `id` replaced by underscores.
       - Removal reverses only what a fault changed outside the application namespaces; the rest is deleted with the namespace.
+      - >-
+        A fault task that writes an injection record stores it in a ConfigMap named
+        `injection-<faults_injection_group>-<position in faults_injection_tasks>-<id>` in `faults_namespace_records`.
+        `export records` deletes the records once they are exported.
     options:
+      faults_injection_group:
+        description: Position of the fault group in the scenario. Passed by `itbench inject faults`, and used in the name of the injection records.
+        required: true
+        type: int
       faults_injection_tasks:
-        default: []
         description: The faults to inject, in order.
         elements: dict
         options:
@@ -45,5 +52,5 @@ argument_specs:
                 type: dict
             required: false
             type: list
-        required: false
+        required: true
         type: list

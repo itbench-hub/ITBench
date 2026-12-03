@@ -1,61 +1,68 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
-
-- name: Include worker nodes validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_worker_nodes.yaml
-
-- name: Inject workload fault with randomly selected node and container
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
   vars:
-    container: >-
-      {{
-        faults_kubernetes_object.spec.template.spec.containers |
-        ansible.builtin.random(seed=random_fault_injection_seed)
-      }}
-    node: >-
-      {{
-        faults_sandbox_nodes |
-        ansible.builtin.random(seed=random_fault_injection_seed)
-      }}
-  block:
-    - name: Update workload containers
-      kubernetes.core.k8s:
-        resource_definition:
-          apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-          kind: "{{ faults_kubernetes_object.kind }}"
-          metadata:
-            name: "{{ faults_kubernetes_object.metadata.name }}"
-            namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
-          spec:
-            template:
-              spec:
-                containers:
-                  - image: quay.io/it-bench/hello-bench-arm64:2.0.0@sha256:20c6ce98bea7470d39364356ec0a8482fa7356ac92e132256539417688da615a
-                    name: "{{ container.name }}"
-                nodeSelector:
-                  "kubernetes.io/hostname": "{{ node.metadata.name }}"
-        state: patched
-      when:
-        - node.status.nodeInfo.architecture == "amd64"
+    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
 
-    - name: Update workload containers
-      kubernetes.core.k8s:
-        resource_definition:
-          apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-          kind: "{{ faults_kubernetes_object.kind }}"
-          metadata:
-            name: "{{ faults_kubernetes_object.metadata.name }}"
-            namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+- name: Record pre-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+
+- name: Update workload containers
+  kubernetes.core.k8s:
+    resource_definition:
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
+      metadata:
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+      spec:
+        template:
           spec:
-            template:
-              spec:
-                containers:
-                  - image: quay.io/it-bench/hello-bench-amd64:2.0.0@sha256:e2b537a99596d9ecf07987a7d8e189e100926e72462826dd429408378bee21d4
-                    name: "{{ container.name }}"
-                nodeSelector:
-                  "kubernetes.io/hostname": "{{ node.metadata.name }}"
-        state: patched
-      when:
-        - node.status.nodeInfo.architecture == "arm64"
+            containers:
+              - image: >-
+                  {{
+                    (_target_node.status.nodeInfo.architecture == "arm64") |
+                    ansible.builtin.ternary(
+                      container_image_itbench_hello_bench_amd64,
+                      container_image_itbench_hello_bench_arm64
+                    )
+                  }}
+                name: >-
+                  {{
+                    (
+                      faults_target_workload.resources[0].spec.template.spec.containers |
+                      ansible.builtin.random(seed=random_fault_injection_seed)
+                    ).name
+                  }}
+            nodeSelector:
+              "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
+    state: patched
+  vars:
+    _target_node: >-
+      {{
+        query("kubernetes.core.k8s", api_version= "v1", kind="Node", label_selector="itbench.io/sandbox=true") |
+        ansible.builtin.random(seed=random_fault_injection_seed)
+      }}
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_objects:
+      - action: modified
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
