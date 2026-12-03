@@ -1,15 +1,39 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _namespace.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _namespace.apiVersion }}"
+    kind: "{{ _namespace.kind }}"
+    name: "{{ _namespace.name }}"
+  register: faults_target_namespace
+  vars:
+    _namespace: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_namespace.resources[0].apiVersion }}"
+        kind: "{{ faults_target_namespace.resources[0].kind }}"
+        name: "{{ faults_target_namespace.resources[0].metadata.name }}"
 
 - name: Update namespace labels
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_namespace.resources[0].apiVersion }}"
+      kind: "{{ faults_target_namespace.resources[0].kind }}"
       metadata:
         labels:
           "istio.io/dataplane-mode": none
-        name: "{{ faults_kubernetes_object.metadata.name }}"
+        name: "{{ faults_target_namespace.resources[0].metadata.name }}"
     state: patched
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_objects:
+      - action: modified
+        apiVersion: "{{ faults_target_namespace.resources[0].apiVersion }}"
+        kind: "{{ faults_target_namespace.resources[0].kind }}"
+        name: "{{ faults_target_namespace.resources[0].metadata.name }}"

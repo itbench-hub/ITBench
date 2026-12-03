@@ -10,23 +10,35 @@ python.uv_venv_auto = "create|source"
 "aqua:evilmartians/lefthook" = "2.2.4"
 python = "3.14.10"
 
-[tasks."install:dev"]
+[tasks."generate:vault:password"]
+description = "Generate a random Ansible Vault password file if it does not exist"
+run = """
+if [ ! -f ~/.itbench-vault-password ]; then
+    uv run python -c "import secrets; print(secrets.token_urlsafe(32))" > ~/.itbench-vault-password
+    chmod 600 ~/.itbench-vault-password
+    echo "Created ~/.itbench-vault-password"
+fi
+"""
+
+[tasks."install:dependencies:dev"]
 description = "Install development dependencies and Ansible collections"
+depends = ["generate:vault:password"]
 run = [
     "uv sync",
     "uv run --no-sync ansible-galaxy install -r requirements.yaml --force",
 ]
 
-[tasks."install:lefthook"]
-description = "Install the pre-commit, commit-msg and pre-push git hooks"
-run = "lefthook install"
-
-[tasks.install]
+[tasks."install:dependencies"]
 description = "Install runtime dependencies and Ansible collections"
+depends = ["generate:vault:password"]
 run = [
     "uv sync --no-dev",
     "uv run --no-dev ansible-galaxy install -r requirements.yaml --force",
 ]
+
+[tasks."install:lefthook"]
+description = "Install the pre-commit, commit-msg and pre-push git hooks"
+run = "lefthook install"
 
 [tasks."lint:ansible"]
 description = "Lint Ansible files"

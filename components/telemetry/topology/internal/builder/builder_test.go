@@ -336,6 +336,38 @@ func TestHPAEdges(t *testing.T) {
 	}
 }
 
+func TestPriorityClassEdges(t *testing.T) {
+	state := map[string]map[string]any{
+		"uid-ns": {
+			"kind": "Namespace", "apiVersion": "v1", "metadata": map[string]any{"name": "ns", "uid": "uid-ns"},
+		},
+		"uid-pc": {
+			"kind": "PriorityClass", "apiVersion": "scheduling.k8s.io/v1",
+			"metadata": map[string]any{"name": "high", "uid": "uid-pc"},
+		},
+		"uid-pod-with": {
+			"kind": "Pod", "apiVersion": "v1",
+			"metadata": map[string]any{"name": "with", "namespace": "ns", "uid": "uid-pod-with"},
+			"spec":     map[string]any{"priorityClassName": "high"},
+		},
+		"uid-pod-without": {
+			"kind": "Pod", "apiVersion": "v1",
+			"metadata": map[string]any{"name": "without", "namespace": "ns", "uid": "uid-pod-without"},
+			"spec":     map[string]any{},
+		},
+	}
+
+	b := builder.NewKubernetesGraphBuilder()
+	g := b.Build(state)
+
+	if !hasEdge(g, "uid-pod-with", "uid-pc", "POD_USES_PRIORITY_CLASS") {
+		t.Errorf("missing POD_USES_PRIORITY_CLASS edge")
+	}
+	if n := len(edgesOfType(g, "POD_USES_PRIORITY_CLASS")); n != 1 {
+		t.Errorf("expected 1 POD_USES_PRIORITY_CLASS edge, got %d", n)
+	}
+}
+
 func TestHTTPRouteEdges(t *testing.T) {
 	state := map[string]map[string]any{
 		"uid-ns": {

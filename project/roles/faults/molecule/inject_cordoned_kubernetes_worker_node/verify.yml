@@ -48,3 +48,35 @@
           - faults_deployment.resources[0].status.availableReplicas < faults_deployment.resources[0].status.replicas
         fail_msg: Workload successfully deployed new pod. Fault injection failed.
         success_msg: Workload's new pod was not successfully deployed.
+
+    - name: Retrieve injection record
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        name: injection-0-0-cordoned-kubernetes-worker-node
+        namespace: cordoned-kubernetes-worker-node-test
+      register: faults_injection_configmap
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - faults_injection_configmap.resources | ansible.builtin.length == 1
+          - '_record.fault == {"group": 0, "id": "cordoned-kubernetes-worker-node", "index": 0}'
+          - _record.targets == [_deployment]
+          - _record.objects | ansible.builtin.length == 2
+          - '_record.objects[0] == _deployment | ansible.builtin.combine({"action": "modified"})'
+          - '_record.objects[1] == _node | ansible.builtin.combine({"action": "modified"})'
+          - _record.updatedAt | ansible.builtin.length == 1
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _deployment:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: compromised-workload
+          namespace: cordoned-kubernetes-worker-node-test
+        _node:
+          apiVersion: v1
+          kind: Node
+          name: "{{ faults_cordoned_node[0].metadata.name }}"
+        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"

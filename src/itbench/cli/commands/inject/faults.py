@@ -27,22 +27,23 @@ def _fault_groups(scenario_id: int) -> list[dict]:
     return data.get("faults") or []
 
 
-def _group_extra_vars(group: dict) -> dict:
-    """Build the playbook extra variables for one fault group of a scenario."""
+def _group_extra_vars(group: dict, index: int) -> dict:
+    """Build the playbook extra variables for the fault group at position `index` in a scenario."""
     wait_for = group.get("waitFor") or {}
     return {
+        "injection_group": index,
         "injection_tasks": group.get("injections") or [],
         "pre_injection_tasks": wait_for.get("preInjection") or [],
         "post_injection_tasks": wait_for.get("postInjection") or [],
     }
 
 
-def _inject_group(group: dict, kubeconfig: str, verbose: bool) -> PlaybookError | None:
+def _inject_group(group: dict, index: int, kubeconfig: str, verbose: bool) -> PlaybookError | None:
     """Inject one fault group, returning the error instead of raising it so groups can run side by side."""
     try:
         run_playbook(
             playbook="manage_faults.yaml",
-            extra_vars=_group_extra_vars(group),
+            extra_vars=_group_extra_vars(group, index),
             tags=["inject_faults"],
             verbose=verbose,
             kubeconfig=kubeconfig,
@@ -81,7 +82,7 @@ def inject_faults(scenario_id: int, kubeconfig: str, verbose: bool) -> None:
 
     console.print(f"[dim]Injecting {len(groups)} fault group(s)…[/dim]")
     with ThreadPoolExecutor(max_workers=len(groups)) as pool:
-        futures = [pool.submit(_inject_group, group, kubeconfig, verbose) for group in groups]
+        futures = [pool.submit(_inject_group, group, index, kubeconfig, verbose) for index, group in enumerate(groups)]
         errors = [future.result() for future in futures]
 
     failed = [(index, exc) for index, exc in enumerate(errors) if exc is not None]

@@ -1,21 +1,43 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
 - name: Update workload containers
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
             containers:
-              - name: "{{ container.name }}"
+              - name: >-
+                  {{
+                    (
+                      faults_target_workload.resources[0].spec.template.spec.containers |
+                      ansible.builtin.random(seed=random_fault_injection_seed)
+                    ).name
+                  }}
                 resources:
                   limits:
                     cpu: 5m
@@ -24,9 +46,14 @@
                     cpu: 5m
                     memory: 5Mi
     state: patched
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
   vars:
-    container: >-
-      {{
-        faults_kubernetes_object.spec.template.spec.containers |
-        ansible.builtin.random(seed=random_fault_injection_seed)
-      }}
+    faults_record_objects:
+      - action: modified
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

@@ -49,3 +49,29 @@
           - faults_memory_metric[0].resource.target.averageUtilization == 30
         fail_msg: Memory metric was not misconfigured. Fault injection failed.
         success_msg: Memory metric was misconfigured to 30%.
+
+    - name: Retrieve injection record
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        name: injection-0-0-misconfigured-kubernetes-horizontal-pod-autoscaler
+        namespace: misconfigured-hpa-test
+      register: faults_injection_configmap
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - faults_injection_configmap.resources | ansible.builtin.length == 1
+          - '_record.fault == {"group": 0, "id": "misconfigured-kubernetes-horizontal-pod-autoscaler", "index": 0}'
+          - _record.targets == [_object]
+          - '_record.objects == [_object | ansible.builtin.combine({"action": "modified"})]'
+          - _record.updatedAt | ansible.builtin.length == 1
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _object:
+          apiVersion: autoscaling/v2
+          kind: HorizontalPodAutoscaler
+          name: test-workload-hpa
+          namespace: misconfigured-hpa-test
+        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"

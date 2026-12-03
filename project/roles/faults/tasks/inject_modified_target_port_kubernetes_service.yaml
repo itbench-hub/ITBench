@@ -1,31 +1,59 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _service.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _service.apiVersion }}"
+    kind: "{{ _service.kind }}"
+    name: "{{ _service.name }}"
+    namespace: "{{ _service.namespace }}"
+  register: faults_target_service
+  vars:
+    _service: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
+        kind: "{{ faults_target_service.resources[0].kind }}"
+        name: "{{ faults_target_service.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
 
 - name: Update service ports
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
+      kind: "{{ faults_target_service.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_service.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
       spec:
         ports: >-
           {{
             [
               port |
               ansible.builtin.combine({
-                "targetPort": port.targetPort + _modifier if port.targetPort is ansible.builtin.number else "http-" ~ _modifier
+                "targetPort": port.targetPort + _modifier if port.targetPort is ansible.builtin.number else _name
               })
             ]
           }}
     state: patched
-  loop: "{{ faults_kubernetes_object.spec.ports }}"
+  loop: "{{ faults_target_service.resources[0].spec.ports }}"
   loop_control:
     label: port/{{ port.port }}
     loop_var: port
-    pause: "{{ range(1, 5) | ansible.builtin.list | ansible.builtin.random }}"
+    pause: "{{ 5 | ansible.builtin.random(start=1, seed=random_fault_injection_seed) }}"
   vars:
-    _modifier: "{{ range(1, 11) | ansible.builtin.list | ansible.builtin.random(seed=random_fault_injection_seed) }}"
+    _modifier: "{{ 1000 | ansible.builtin.random(start=1, seed=random_fault_injection_seed) }}"
+    _name: "{{ ['metrcs', 'https-webs', 'grp-ctraces', 'htp', 'tp'] | ansible.builtin.random(seed=random_fault_injection_seed) }}"
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_objects:
+      - action: modified
+        apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
+        kind: "{{ faults_target_service.resources[0].kind }}"
+        name: "{{ faults_target_service.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"

@@ -2,13 +2,16 @@
 
 import logging
 
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import create_autospec
 
 import pytest
 
 from itbench_kops.aws import AWS, GuardDutyResources, S3Bucket
-from itbench_kops.deployment import ClusterSpec, Deployment
-from itbench_kops.errors import AWSError, KOpsError
+from itbench_kops.deployment import ClusterRole, ClusterSpec, Deployment
+from itbench_kops.errors import AWSError, ITBenchError, KOpsError
+from itbench_kops.itbench import ITBench
 from itbench_kops.kops_client import KOps
 from itbench_kops.quotas import QuotaCheck
 from itbench_kops.runner import Runner
@@ -27,10 +30,12 @@ def runner(deployment: Deployment) -> Runner:
     bucket.exists.return_value = True
     kops_client = create_autospec(KOps, instance=True)
     kops_client.list_clusters.return_value = set()
+    kops_client.kubeconfig_path.side_effect = lambda spec: Path("kubeconfigs") / spec.name
     return Runner(
         deployment,
         account=account,
         bucket=bucket,
+        itbench=create_autospec(ITBench, instance=True),
         kops_client=kops_client,
         quotas=create_autospec(QuotaCheck, instance=True),
     )
@@ -130,6 +135,46 @@ def test_one_failing_cluster_does_not_stop_the_others(runner: Runner, caplog: py
     assert "1 of 4 cluster(s) failed" in caplog.text
     assert failing in caplog.text
     assert "validation timed out" in caplog.text
+
+
+def test_every_environment_cluster_is_configured_but_the_orchestrator_is_not(runner: Runner) -> None:
+    specs = runner.deployment.cluster_specs()
+
+    assert runner.create() == 0
+
+    configured = {call.args[0].name: call.args[1] for call in runner.itbench.configure_environment.call_args_list}
+    environments = [spec for spec in specs if spec.role is ClusterRole.ENVIRONMENT]
+    assert configured == {spec.name: Path("kubeconfigs") / spec.name for spec in environments}
+    assert len(configured) == 3
+
+
+def test_a_cluster_is_configured_after_it_is_created(runner: Runner) -> None:
+    order: list[str] = []
+    runner.kops_client.create.side_effect = lambda *args, **kwargs: order.append("create")
+    runner.itbench.configure_environment.side_effect = lambda *args: order.append("configure")
+
+    runner.deployment = replace(runner.deployment, environments=1, orchestrator=False)
+    runner.create()
+
+    assert order == ["create", "configure"]
+
+
+def test_a_cluster_that_fails_to_create_is_not_configured(runner: Runner) -> None:
+    runner.kops_client.create.side_effect = KOpsError("validation timed out")
+
+    assert runner.create() == 1
+
+    runner.itbench.configure_environment.assert_not_called()
+
+
+def test_a_failing_configure_is_reported_for_its_cluster(runner: Runner, caplog: pytest.LogCaptureFixture) -> None:
+    runner.itbench.configure_environment.side_effect = ITBenchError("Insufficient number of worker nodes")
+
+    with caplog.at_level(logging.ERROR):
+        assert runner.create() == 1
+
+    assert "3 of 4 cluster(s) failed" in caplog.text
+    assert "Insufficient number of worker nodes" in caplog.text
 
 
 def test_delete_removes_the_clusters_that_exist(runner: Runner, caplog: pytest.LogCaptureFixture) -> None:

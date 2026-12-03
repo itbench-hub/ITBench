@@ -77,6 +77,21 @@ def test_run_playbook_passes_kubeconfig_as_envvars() -> None:
     assert kwargs["envvars"].get("K8S_AUTH_KUBECONFIG") == "/kube.conf"
 
 
+def test_run_playbook_sets_ansible_config_when_ansible_cfg_exists(tmp_path: Path) -> None:
+    mock_runner = _make_runner(rc=0)
+    cfg_file = tmp_path / "ansible.cfg"
+    cfg_file.write_text("[defaults]\n", encoding="utf-8")
+
+    with (
+        patch.object(repository, "_root", tmp_path),
+        patch("ansible_runner.run", return_value=mock_runner) as mock_run,
+    ):
+        run_playbook(playbook="my.yaml")
+
+    _, kwargs = mock_run.call_args
+    assert kwargs["envvars"].get("ANSIBLE_CONFIG") == str(cfg_file)
+
+
 def test_run_playbook_no_tags_passes_none_cmdline() -> None:
     mock_runner = _make_runner(rc=0)
 

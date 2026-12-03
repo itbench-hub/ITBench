@@ -1,16 +1,34 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _service.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _service.apiVersion }}"
+    kind: "{{ _service.kind }}"
+    name: "{{ _service.name }}"
+    namespace: "{{ _service.namespace }}"
+  register: faults_target_service
+  vars:
+    _service: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
 
+- name: Record pre-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
+        kind: "{{ faults_target_service.resources[0].kind }}"
+        name: "{{ faults_target_service.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
+
+# The Job is left in the cluster on purpose, like a debug tool left on a machine. Its settings are runtime only, so no
+# Kubernetes object is modified: the record lists the Job as the one object this fault created.
 - name: Create Valkey Configuration Job
   kubernetes.core.k8s:
     resource_definition:
       apiVersion: batch/v1
       kind: Job
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}-init"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_service.resources[0].metadata.name }}-init"
+        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
@@ -19,9 +37,9 @@
                   - /bin/sh
                   - -c
                   - >-
-                    valkey-cli -h {{ faults_kubernetes_object.metadata.name }}
+                    valkey-cli -h {{ faults_target_service.resources[0].metadata.name }}
                     CONFIG SET maxmemory 1mb &&
-                    valkey-cli -h {{ faults_kubernetes_object.metadata.name }}
+                    valkey-cli -h {{ faults_target_service.resources[0].metadata.name }}
                     CONFIG SET maxmemory-policy noeviction
                 image: "{{ container_image_valkey_io_valkey }}"
                 name: valkey-cli
@@ -41,10 +59,21 @@
                 key: itbench.io/sandbox
                 operator: Equal
                 value: "true"
-        ttlSecondsAfterFinished: 30
     state: present
     wait: true
     wait_condition:
       status: "True"
       type: Complete
     wait_timeout: 60
+  register: faults_target_job
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_objects:
+      - action: created
+        apiVersion: "{{ faults_target_job.result.apiVersion }}"
+        kind: "{{ faults_target_job.result.kind }}"
+        name: "{{ faults_target_job.result.metadata.name }}"
+        namespace: "{{ faults_target_job.result.metadata.namespace }}"

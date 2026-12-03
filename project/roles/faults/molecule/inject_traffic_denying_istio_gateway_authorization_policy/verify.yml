@@ -42,3 +42,34 @@
           - "'GET' in faults_authorization_policy.resources[0].spec.rules[0].to[0].operation.methods"
         fail_msg: AuthorizationPolicy does not have correct HTTP methods rule. Fault injection failed.
         success_msg: AuthorizationPolicy has correct HTTP methods rule.
+
+    - name: Retrieve injection record
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        name: injection-0-0-traffic-denying-istio-gateway-authorization-policy
+        namespace: gateway-authz-test
+      register: faults_injection_configmap
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - faults_injection_configmap.resources | ansible.builtin.length == 1
+          - '_record.fault == {"group": 0, "id": "traffic-denying-istio-gateway-authorization-policy", "index": 0}'
+          - _record.targets == [_gateway]
+          - '_record.objects == [_authorization_policy | ansible.builtin.combine({"action": "created"})]'
+          - _record.updatedAt | ansible.builtin.length == 1
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _gateway:
+          apiVersion: gateway.networking.k8s.io/v1
+          kind: Gateway
+          name: test-gateway
+          namespace: gateway-authz-test
+        _authorization_policy:
+          apiVersion: security.istio.io/v1
+          kind: AuthorizationPolicy
+          name: test-gateway-policy
+          namespace: gateway-authz-test
+        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"

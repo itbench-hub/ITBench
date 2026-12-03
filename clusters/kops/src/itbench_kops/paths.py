@@ -8,6 +8,11 @@ def kops_directory() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def repository_directory() -> Path:
+    """The root of the checkout, where the `itbench` CLI project lives."""
+    return kops_directory().parents[1]
+
+
 def kubeconfig_directory() -> Path:
     """Where exported kubeconfigs are written."""
     return kops_directory() / "kubeconfigs"

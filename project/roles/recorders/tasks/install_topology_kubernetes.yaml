@@ -30,6 +30,7 @@
             - persistentvolumeclaims
             - configmaps
             - serviceaccounts
+            - resourcequotas
             - secrets
             - namespaces
             - nodes
@@ -75,6 +76,10 @@
         - apiGroups: ["storage.k8s.io"]
           resources:
             - storageclasses
+          verbs: ["get", "list", "watch"]
+        - apiGroups: ["scheduling.k8s.io"]
+          resources:
+            - priorityclasses
           verbs: ["get", "list", "watch"]
         - apiGroups: ["networking.istio.io"]
           resources:
@@ -176,19 +181,26 @@
               tls:
                 insecure: true
           processors:
-            # Only record that a Secret exists, never its contents. The
-            # last-applied-configuration annotation is also removed because
-            # kubectl apply copies the full manifest, including data, into it.
+            # Secret data values are replaced by a salted SHA-512 digest of the base64 value, so a change to a
+            # Secret is visible but its contents are not. stringData and the last-applied-configuration annotation
+            # are removed because kubectl apply copies the full manifest, including data, into them.
+            # `propagate` fails closed: a statement that errors drops the batch instead of leaving base64 in the
+            # topology. Each statement that needs a field that can be missing therefore has a `where` guard.
+            # `$$` is a literal dollar sign in collector configuration, so the replacement is `<salt>$1`.
             transform/strip-secrets:
-              error_mode: ignore
+              error_mode: propagate
               log_statements:
                 - conditions:
                     - body["object"]["kind"] == "Secret"
                   context: log
                   statements:
-                    - delete_key(body["object"], "data")
+                    - >-
+                      replace_all_patterns(body["object"]["data"], "value", "^(.*)$$", "${env:ITBENCH_SECRET_SALT}$$1", SHA512)
+                      where body["object"]["data"] != nil
                     - delete_key(body["object"], "stringData")
-                    - delete_key(body["object"]["metadata"]["annotations"], "kubectl.kubernetes.io/last-applied-configuration")
+                    - >-
+                      delete_key(body["object"]["metadata"]["annotations"], "kubectl.kubernetes.io/last-applied-configuration")
+                      where body["object"]["metadata"]["annotations"] != nil
           receivers:
             k8sobjects/events:
               objects:
@@ -229,6 +241,10 @@
                   group: storage.k8s.io
                   mode: watch
                   name: storageclasses
+                - exclude_watch_type: [BOOKMARK]
+                  group: scheduling.k8s.io
+                  mode: watch
+                  name: priorityclasses
                 - exclude_watch_type: [BOOKMARK]
                   group: rbac.authorization.k8s.io
                   mode: watch
@@ -335,7 +351,11 @@
                   mode: watch
                   name: serviceaccounts
                   namespaces: "{{ topology_required_namespaces }}"
-                # Secret data is stripped by the transform/strip-secrets processor.
+                - exclude_watch_type: [BOOKMARK]
+                  mode: watch
+                  name: resourcequotas
+                  namespaces: "{{ topology_required_namespaces }}"
+                # Secret data values are hashed by the transform/strip-secrets processor.
                 - exclude_watch_type: [BOOKMARK]
                   mode: watch
                   name: secrets
@@ -416,6 +436,9 @@
                     (["k8sobjects/topology-istio"] if recorders_istio_present else []) +
                     (["k8sobjects/topology-kyverno"] if recorders_kyverno_present else [])
                   }}
+        env:
+          - name: ITBENCH_SECRET_SALT
+            value: "{{ topology_secret_salt }}"
         image: quay.io/it-bench/opentelemetry-collector:2.0.0
         podSecurityContext:
           runAsNonRoot: true
@@ -435,3 +458,13 @@
       type: Ready
   vars:
     topology_required_namespaces: "{{ recorders_recordable_namespaces.resources | map(attribute='metadata.name') }}"
+    topology_secret_salt: >-
+      {{
+        lookup(
+          "ansible.builtin.password",
+          "/dev/null",
+          chars=["ascii_letters", "digits"],
+          length=32,
+          seed=random_password_creation_seed
+        )
+      }}

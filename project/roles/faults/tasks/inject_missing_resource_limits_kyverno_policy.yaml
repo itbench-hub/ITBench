@@ -1,7 +1,23 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
 - name: Create Kyverno policy requiring resource limits
   kubernetes.core.k8s:
@@ -14,7 +30,7 @@
           "app.kubernetes.io/part-of": itbench
           "itbench.io/layer": application
         name: require-container-limits
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         matchConstraints:
           resourceRules:
@@ -26,9 +42,9 @@
                 - CREATE
                 - UPDATE
               resourceNames:
-                - "{{ faults_kubernetes_object.metadata.name }}"
+                - "{{ faults_target_workload.resources[0].metadata.name }}"
               resources:
-                - "{{ faults_kubernetes_object.kind | ansible.builtin.lower }}s"
+                - "{{ faults_target_workload.resources[0].kind | ansible.builtin.lower }}s"
         validationActions:
           - Audit
         validations:
@@ -39,26 +55,43 @@
               size(container.resources.limits) > 0)
             message: Every container must define resource limits.
     state: present
+  register: faults_target_policy
 
 - name: Remove resource limits from workload container
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
             containers:
-              - name: "{{ container.name }}"
+              - name: >-
+                  {{
+                    (
+                      faults_target_workload.resources[0].spec.template.spec.containers |
+                      ansible.builtin.random(seed=random_fault_injection_seed)
+                    ).name
+                  }}
                 resources:
                   limits:
     state: patched
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
   vars:
-    container: >-
-      {{
-        faults_kubernetes_object.spec.template.spec.containers |
-        ansible.builtin.random(seed=random_fault_injection_seed)
-      }}
+    faults_record_objects:
+      - action: created
+        apiVersion: "{{ faults_target_policy.result.apiVersion }}"
+        kind: "{{ faults_target_policy.result.kind }}"
+        name: "{{ faults_target_policy.result.metadata.name }}"
+        namespace: "{{ faults_target_policy.result.metadata.namespace }}"
+      - action: modified
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
