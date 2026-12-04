@@ -1,7 +1,23 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
 - name: Create PeerAuthentication
   kubernetes.core.k8s:
@@ -14,23 +30,40 @@
           "app.kubernetes.io/part-of": itbench
           "itbench.io/layer": application
         name: application
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         mtls:
           mode: STRICT
     state: present
+  register: faults_target_peer_authentication
 
 - name: Update workload labels
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           metadata:
             labels:
               "istio.io/dataplane-mode": none
     state: patched
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_objects:
+      - action: created
+        apiVersion: "{{ faults_target_peer_authentication.result.apiVersion }}"
+        kind: "{{ faults_target_peer_authentication.result.kind }}"
+        name: "{{ faults_target_peer_authentication.result.metadata.name }}"
+        namespace: "{{ faults_target_peer_authentication.result.metadata.namespace }}"
+      - action: modified
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

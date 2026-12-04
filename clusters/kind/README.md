@@ -18,7 +18,7 @@
 ## Installation
 
 >[!NOTE]
->Kind and Cloud Provider Kind are installed and managed by mise. Run the following commands from the `clusters/kind` directory to install them. Neither tool needs to be installed independently of this process.
+>Kind, Cloud Provider Kind, Helm and uv are installed and managed by mise. Run the following commands from the `clusters/kind` directory to install them. None of these tools needs to be installed independently of this process.
 >```shell
 >cd clusters/kind
 >mise install
@@ -115,11 +115,12 @@ kubectl cluster-info
 
 ### Resource Check
 
-The create commands first run `itbench check resources localhost` to compare the machine's CPUs and memory with the cluster's requirements. A shortfall is reported as a warning and does not stop the cluster from being created. The check can also be run on its own:
+Before creating a cluster, you can compare the machine's CPUs and memory with the cluster's requirements. This needs the ITBench CLI, so run it from the root of the repository after `mise run install:dependencies`. A shortfall is reported as a warning only, and the create commands do not run the check:
 
 ```shell
 uv run itbench check resources localhost
 uv run itbench check resources localhost --only environment
+uv run itbench check resources localhost --only orchestrator
 ```
 
 ### Orchestrator Cluster
@@ -153,6 +154,8 @@ mise run destroy:cluster:orchestrator
 ```shell
 mise run create:cluster:environment
 ```
+
+The task also runs `itbench configure environment` against the new cluster, which taints its sandbox worker nodes. It runs the ITBench CLI from the root of the repository with the `uv` that mise installs, so `mise run install:dependencies` is not needed first. The first run builds the CLI's environment in the repository root.
 
 2. Open a new terminal window and run the following command to start the Cloud Provider Kind
 ```shell

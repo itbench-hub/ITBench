@@ -21,7 +21,7 @@ Please follow the instructions listed [here](../getting-started/scenarios.md#ins
 1. From the root directory of this repository, run the following command:
 ```shell
 mise install
-mise run install:dev
+mise run install:dependencies:dev
 ```
 
 2. From the root directory of this repository, run the following command:

@@ -49,6 +49,7 @@ def test_inject_faults_injects_every_group(tmp_path: Path) -> None:
     )
     assert extra_vars == [
         {
+            "injection_group": i,
             "injection_tasks": [{"id": f"fault-{i}", "args": {}}],
             "pre_injection_tasks": [{"id": f"pre-{i}", "args": {}}],
             "post_injection_tasks": [{"id": f"post-{i}", "args": {}}],
@@ -76,6 +77,7 @@ def test_inject_faults_defaults_missing_wait_for(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert mock_run.call_args.kwargs["extra_vars"] == {
+        "injection_group": 0,
         "injection_tasks": [],
         "pre_injection_tasks": [],
         "post_injection_tasks": [],

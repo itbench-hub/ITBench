@@ -1,14 +1,41 @@
 ---
-- name: Include fault argument validation tasks
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Record pre-injection information
   ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+    file: record_injection.yaml
+  vars:
+    faults_record_targets:
+      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
 - name: Scale workload to zero replicas
   kubernetes.core.k8s_scale:
-    api_version: "{{ faults_kubernetes_object.apiVersion }}"
-    kind: "{{ faults_kubernetes_object.kind }}"
-    name: "{{ faults_kubernetes_object.metadata.name }}"
-    namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+    api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
+    kind: "{{ faults_target_workload.resources[0].kind }}"
+    name: "{{ faults_target_workload.resources[0].metadata.name }}"
+    namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
     replicas: 0
     wait: true
     wait_timeout: 120
+
+- name: Record post-injection information
+  ansible.builtin.include_tasks:
+    file: record_injection.yaml
+  vars:
+    faults_record_objects:
+      - action: modified
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

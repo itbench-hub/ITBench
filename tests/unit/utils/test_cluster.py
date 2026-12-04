@@ -13,6 +13,7 @@ from itbench.utils.cluster import (
     AGENT_MISSION_LABEL,
     INJECT_NAMESPACE_LABEL_SELECTOR,
     MIN_TOKEN_MINUTES,
+    SANDBOX_NODE_LABEL_KEY,
     SANDBOX_NODE_TAINT_EFFECT,
     SANDBOX_NODE_TAINT_KEY,
     WORKER_NODE_LABEL_SELECTOR,
@@ -58,6 +59,10 @@ def _patched_taints(core_api: MagicMock) -> dict[str, list[dict[str, str]] | Non
     return {call.args[0]: call.args[1]["spec"]["taints"] for call in core_api.patch_node.call_args_list}
 
 
+def _patched_labels(core_api: MagicMock) -> dict[str, dict[str, str]]:
+    return {call.args[0]: call.args[1]["metadata"]["labels"] for call in core_api.patch_node.call_args_list}
+
+
 @pytest.mark.parametrize("node_count", [0, 1])
 def test_taint_sandbox_nodes_raises_without_enough_workers(node_count: int) -> None:
     core_api, _ = _tainted_nodes(node_count)
@@ -91,6 +96,8 @@ def test_taint_sandbox_nodes_partitions_workers(node_count: int, sandbox_nodes: 
     assert set(patched) == {node.metadata.name for node in nodes}
     for name, taints in patched.items():
         assert taints == ([_SANDBOX_TAINT] if name in sandbox_nodes else None)
+    for name, labels in _patched_labels(core_api).items():
+        assert labels == {SANDBOX_NODE_LABEL_KEY: "true" if name in sandbox_nodes else "false"}
 
 
 def test_taint_sandbox_nodes_keeps_foreign_taints_and_removes_stale_sandbox_taint() -> None:
@@ -105,6 +112,10 @@ def test_taint_sandbox_nodes_keeps_foreign_taints_and_removes_stale_sandbox_tain
     patched = _patched_taints(core_api)
     assert patched["worker-1"] == [{"key": "example.com/other", "value": "x", "effect": "NoExecute"}, _SANDBOX_TAINT]
     assert patched["worker-2"] is None
+    assert _patched_labels(core_api) == {
+        "worker-1": {SANDBOX_NODE_LABEL_KEY: "true"},
+        "worker-2": {SANDBOX_NODE_LABEL_KEY: "false"},
+    }
 
 
 def test_configure_environment_success() -> None:

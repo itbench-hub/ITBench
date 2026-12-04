@@ -9,7 +9,7 @@ from itbench_kops.runner import Runner
 
 @click.command(name="environment")
 def create_environment() -> None:
-    """Create one environment cluster, wait for it to validate and export its kubeconfig.
+    """Create one environment cluster, wait for it to validate, export its kubeconfig and configure it.
 
     Examples:
 

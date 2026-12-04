@@ -13,6 +13,7 @@ The `itbench-kops` command-line tool in [`src/itbench_kops`](./src/itbench_kops/
 - Checks that the account has room for them before anything is created, and stops with a clear message if it does not.
 - Creates the S3 bucket that holds the kOps state, if it does not exist.
 - Waits for each cluster to validate and exports an admin kubeconfig.
+- Runs `itbench configure environment` on each environment cluster, which taints its sandbox worker nodes.
 - Deletes clusters together with their VPCs.
 - Tags every AWS resource with its owner, so account administrators can see whose it is.
 
@@ -116,6 +117,7 @@ Creation does this, in order:
 2. Creates the state bucket if it does not exist.
 3. For each cluster, in parallel: generates the manifest, stores it in the state bucket, builds the cluster and waits for it to validate.
 4. Exports an admin kubeconfig for each cluster and prints its path.
+5. Runs `itbench configure environment` against each environment cluster (not the orchestrator). It runs the ITBench CLI of the repository root through `mise exec`, so the root project gets its own Python and `uv`, and the first run builds its environment there.
 
 Each log line starts with the name of its cluster, so the output of parallel clusters stays readable. A cluster takes about five to six minutes to build and validate.
 
@@ -132,7 +134,7 @@ The kubeconfigs are written to `clusters/kops/kubeconfigs/`, which is ignored by
 
 ### Running creation again
 
-Creation is safe to repeat. A cluster that is already in the state bucket is not created again: it is updated with the configuration it was created with, validated and exported. If a run fails or you interrupt it, fix the cause, such as raising a quota, and run the same task again.
+Creation is safe to repeat. A cluster that is already in the state bucket is not created again: it is updated with the configuration it was created with, validated, exported and configured. If a run fails or you interrupt it, fix the cause, such as raising a quota, and run the same task again.
 
 >[!NOTE]
 >Running creation again does not reconcile existing clusters with your current settings. Changing `ITBENCH_CLUSTER_KUBERNETES_VERSION` or a size does not change clusters that already exist. Delete them and create them again for that.
