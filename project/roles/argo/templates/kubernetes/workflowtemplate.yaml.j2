@@ -6,7 +6,7 @@ metadata:
     "itbench.io/ansible-role": argo
     "itbench.io/layer": orchestration
   name: itbench-scenario-execution
-  namespace: "[[ helm_release_argo_workflows.namespace ]]"
+  namespace: "[[ itbench_argo_workflows.namespace ]]"
 spec:
   arguments:
     parameters:
@@ -20,10 +20,11 @@ spec:
       - name: s3_directory
         value: ""
   entrypoint: scenario-execution
+  serviceAccountName: "[[ itbench_argo_workflows.service_account ]]"
   # Runs that target the same environment cluster queue behind each other.
   synchronization:
-    mutex:
-      name: "{{workflow.parameters.environment_secret}}"
+    mutexes:
+      - name: "{{workflow.parameters.environment_secret}}"
   volumes:
     - name: kubeconfig-volume
       secret:

@@ -9,9 +9,9 @@
     release_values:
       controller:
         workflowNamespaces:
-          - "{{ helm_release_argo_workflows.namespace }}"
+          - "{{ itbench_argo_workflows.namespace }}"
       server:
-        httpRoute:
+        httproute:
           enabled: true
           parentRefs:
             - name: "{{ itbench_kubernetes_gateways.argo.name }}"
@@ -35,5 +35,13 @@
                       - name: X-XSS-Protection
                         value: "0"
                   type: ResponseHeaderModifier
+              matches:
+                - path:
+                    type: PathPrefix
+                    value: /
+      workflow:
+        serviceAccount:
+          create: true
+          name: "{{ itbench_argo_workflows.service_account }}"
     timeout: 10m0s
     wait: true
