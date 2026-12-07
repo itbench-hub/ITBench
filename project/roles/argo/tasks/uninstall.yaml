@@ -6,13 +6,6 @@
     release_state: absent
     wait: true
 
-- name: Uninstall orchestrator infrastructure via tools role
-  ansible.builtin.import_role:
-    name: tools
-  vars:
-    tools_cluster:
-      platform: "{{ argo_cluster.platform }}"
-
 - name: Delete all Argo namespaces
   kubernetes.core.k8s:
     api_version: v1
@@ -22,6 +15,13 @@
       - "itbench.io/ansible-role=argo"
     state: absent
     wait: true
+
+- name: Uninstall orchestrator infrastructure via tools role
+  ansible.builtin.import_role:
+    name: tools
+  vars:
+    tools_cluster:
+      platform: "{{ argo_cluster.platform }}"
 
 - name: Retrieve all CustomResourceDefinitions
   kubernetes.core.k8s_info:
