@@ -12,9 +12,6 @@ from itbench.models.fault import (
     FaultConvertedStatus,
     FaultRetiredStatus,
     FaultSignals,
-    FaultSolution,
-    FaultSolutionStep,
-    FaultSolutionTemplates,
     FaultStatus,
     FaultTags,
     FaultTargetReference,
@@ -32,24 +29,7 @@ def _crash_looping_signals() -> FaultSignals:
     )
 
 
-def _sample_solution_templates() -> FaultSolutionTemplates:
-    return FaultSolutionTemplates(
-        templates=[
-            FaultSolution(
-                steps=[
-                    FaultSolutionStep(
-                        text="Inspect pods in error state",
-                        command="kubectl get pods -n default",
-                    )
-                ]
-            )
-        ]
-    )
-
-
 def test_active_fault_requires_tags_targets() -> None:
-    solution = _sample_solution_templates()
-
     # Missing tags
     with pytest.raises(ValidationError, match="Non-retired faults must define at least one tag"):
         Fault(
@@ -57,7 +37,6 @@ def test_active_fault_requires_tags_targets() -> None:
             description="Test fault description",
             expectation="Expected pod crash",
             platform=Platform.Kubernetes,
-            solution_templates=solution,
             signals=_crash_looping_signals(),
             tags=[],
             targets=[FaultTargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
@@ -70,7 +49,6 @@ def test_active_fault_requires_tags_targets() -> None:
             description="Test fault description",
             expectation="Expected pod crash",
             platform=Platform.Kubernetes,
-            solution_templates=solution,
             signals=_crash_looping_signals(),
             tags=[FaultTags.Deployment],
             targets=[],
@@ -83,7 +61,6 @@ def test_active_fault_without_signals_is_valid() -> None:
         description="d",
         expectation="e",
         platform=Platform.Kubernetes,
-        solution_templates=_sample_solution_templates(),
         tags=[FaultTags.Deployment],
         targets=[FaultTargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
     )
@@ -144,7 +121,6 @@ def test_active_fault_valid() -> None:
         description="Workload fails due to init container exit 1",
         expectation="Pod stays in CrashLoopBackOff",
         platform=Platform.Kubernetes,
-        solution_templates=_sample_solution_templates(),
         signals=_crash_looping_signals(),
         tags=[FaultTags.Deployment],
         targets=[FaultTargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
@@ -161,7 +137,6 @@ def test_retired_fault_can_omit_signals_tags_targets() -> None:
         description="Deprecated fault",
         expectation="None",
         platform=Platform.Kubernetes,
-        solution_templates=_sample_solution_templates(),
         status=retired_status,
     )
     assert fault.id == "old-retired-fault"
@@ -182,7 +157,6 @@ def test_converted_fault_status() -> None:
         description="Converted fault",
         expectation="None",
         platform=Platform.Kubernetes,
-        solution_templates=_sample_solution_templates(),
         signals=_crash_looping_signals(),
         tags=[FaultTags.Deployment],
         targets=[FaultTargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
@@ -199,7 +173,6 @@ def test_fault_without_status_is_active() -> None:
         description="d",
         expectation="e",
         platform=Platform.Kubernetes,
-        solution_templates=_sample_solution_templates(),
         signals=_crash_looping_signals(),
         tags=[FaultTags.Deployment],
         targets=[FaultTargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
@@ -217,7 +190,6 @@ def test_retired_fault_status_properties() -> None:
         description="d",
         expectation="e",
         platform=Platform.Kubernetes,
-        solution_templates=_sample_solution_templates(),
         status=FaultStatus(retired=FaultRetiredStatus(version="1.4.0", reason="Replaced by new fault")),
     )
 
@@ -233,7 +205,6 @@ def test_retired_fault_without_reason_has_no_retired_reason() -> None:
         description="d",
         expectation="e",
         platform=Platform.Kubernetes,
-        solution_templates=_sample_solution_templates(),
         status=FaultStatus(retired=FaultRetiredStatus(version="1.4.0")),
     )
 
@@ -247,7 +218,6 @@ def test_converted_fault_status_properties() -> None:
         description="d",
         expectation="e",
         platform=Platform.Kubernetes,
-        solution_templates=_sample_solution_templates(),
         signals=_crash_looping_signals(),
         tags=[FaultTags.Deployment],
         targets=[FaultTargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
@@ -273,4 +243,3 @@ def test_fault_catalog_loaded() -> None:
     for fault_id, fault in FAULT_CATALOG.items():
         assert fault.id == fault_id
         assert isinstance(fault, Fault)
-        assert len(fault.solution_templates.templates) > 0

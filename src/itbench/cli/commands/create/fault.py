@@ -15,9 +15,6 @@ from itbench.cli.render import console, fail
 from itbench.models.fault import (
     Fault,
     FaultSignals,
-    FaultSolution,
-    FaultSolutionStep,
-    FaultSolutionTemplates,
     FaultTags,
     FaultTargetReference,
     PrometheusAlertNames,
@@ -114,25 +111,6 @@ def create_fault_command() -> None:
             break
         resources.append(link)
 
-    solution_steps: list[FaultSolutionStep] = []
-    console.print("\n[dim]Define troubleshooting steps (leave description empty to finish):[/dim]")
-    while True:
-        step_text = questionary.text(f"Step {len(solution_steps) + 1} description:").ask()
-        if step_text is None:
-            raise click.Abort()
-        step_text = step_text.strip()
-        if not step_text:
-            if not solution_steps:
-                console.print("[yellow]At least one solution step is recommended.[/yellow]")
-                continue
-            break
-
-        step_command = questionary.text("  CLI command (optional):").ask()
-        if step_command is None:
-            raise click.Abort()
-        step_command = step_command.strip()
-        solution_steps.append(FaultSolutionStep(text=step_text, command=step_command or None))
-
     selected_alerts = questionary.checkbox(
         "Select alerts:",
         choices=[a.value for a in PrometheusAlertNames],
@@ -160,9 +138,6 @@ def create_fault_command() -> None:
         platform=Platform(platform_choice),
         tags=[FaultTags(t) for t in selected_tags],
         resources=resources,
-        solution_templates=FaultSolutionTemplates(
-            templates=[FaultSolution(steps=solution_steps)],
-        ),
         signals=FaultSignals(
             prometheus=PrometheusSignals(
                 alerts=[PrometheusAlertSignal(name=PrometheusAlertNames(a)) for a in selected_alerts]

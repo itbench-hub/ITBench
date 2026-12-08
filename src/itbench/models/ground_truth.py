@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from itbench.models.fault import FaultSignals, FaultSolution
+from itbench.models.fault import FaultSignals
 from itbench.models.kubernetes import KubernetesObject
 
 
@@ -81,10 +81,4 @@ class GroundTruth(BaseModel):
     signals: FaultSignals = Field(
         default_factory=FaultSignals,
         description="Signals expected while the fault is active, collected from the faults.",
-    )
-    solutions: list[list[FaultSolution]] = Field(
-        description=(
-            "One entry per fault injection, each containing one or more alternative "
-            "remediation paths (solution templates) for that injection."
-        ),
     )

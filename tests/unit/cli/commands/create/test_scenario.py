@@ -83,7 +83,6 @@ def test_create_scenario_command_success(
         patch("questionary.autocomplete") as mock_autocomplete,
         patch("questionary.confirm") as mock_confirm,
         patch("questionary.text") as mock_text,
-        patch("itbench.cli.commands.create.scenario.generate_ground_truth") as mock_gt,
     ):
         mock_checkbox.return_value.ask.return_value = [first_app_id]
         mock_select.side_effect = [
@@ -106,7 +105,6 @@ def test_create_scenario_command_success(
             MagicMock(ask=MagicMock(return_value=True)),  # yes, add extra_variables
             MagicMock(ask=MagicMock(return_value=False)),  # no extra variable
         ]
-        mock_gt.return_value = scenarios_dir / "1" / "ground_truth.yaml"
 
         result = runner.invoke(create_scenario_command, [], input=terminal_input)
 

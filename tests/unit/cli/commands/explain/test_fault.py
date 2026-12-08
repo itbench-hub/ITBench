@@ -13,9 +13,6 @@ from itbench.models.fault import (
     Fault,
     FaultConvertedStatus,
     FaultRetiredStatus,
-    FaultSolution,
-    FaultSolutionStep,
-    FaultSolutionTemplates,
     FaultStatus,
     FaultTags,
     FaultTargetReference,
@@ -34,9 +31,6 @@ def _fault(**overrides: object) -> Fault:
         "signals": {"prometheus": {"alerts": [{"name": PrometheusAlertNames.KubePodNotReady}]}},
         "tags": [FaultTags.Code],
         "targets": [FaultTargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
-        "solution_templates": FaultSolutionTemplates(
-            templates=[FaultSolution(steps=[FaultSolutionStep(text="Check pods", command="kubectl get pods")])],
-        ),
     }
     values.update(overrides)
     return Fault.model_validate(values)
@@ -95,7 +89,6 @@ def test_explain_fault_shows_sections() -> None:
     assert "DESCRIPTION" in result.output
     assert "EXPECTATION" in result.output
     assert "SCENARIO YAML EXAMPLE" in result.output
-    assert "SOLUTIONS" in result.output
 
 
 def test_explain_fault_example_includes_slug_and_targets() -> None:
@@ -154,9 +147,6 @@ def test_render_fault_does_not_interpret_markup(capsys: pytest.CaptureFixture[st
     fault = _fault(
         description="[bold]oops[/bold] [unclosed",
         expectation="expects [red]red[/red]",
-        solution_templates=FaultSolutionTemplates(
-            templates=[FaultSolution(steps=[FaultSolutionStep(text="run [it]", command="echo [a]")])],
-        ),
         resources=["https://example.com/[x]"],
     )
 
@@ -165,8 +155,6 @@ def test_render_fault_does_not_interpret_markup(capsys: pytest.CaptureFixture[st
     out = capsys.readouterr().out
     assert "[bold]oops[/bold] [unclosed" in out
     assert "expects [red]red[/red]" in out
-    assert "run [it]" in out
-    assert "$ echo [a]" in out
     assert "https://example.com/[x]" in out
 
 
@@ -174,7 +162,7 @@ def test_render_fault_example_is_valid_yaml(capsys: pytest.CaptureFixture[str]) 
     _render_fault("sample-fault", _fault())
 
     out = capsys.readouterr().out
-    block = out.split("SCENARIO YAML EXAMPLE", 1)[1].split("SOLUTIONS", 1)[0]
+    block = out.split("SCENARIO YAML EXAMPLE", 1)[1].split("RESOURCES", 1)[0]
     body = "\n".join(line for line in block.splitlines() if not line.strip().startswith("#"))
     data = yaml.safe_load(body)
     injection = data["faults"][0]["injections"][0]
