@@ -40,4 +40,7 @@ def configure_orchestrator_command(kubeconfig: str, verbose: bool) -> None:
         kubeconfig=kubeconfig,
     )
 
+    # TODO: Generate bearer token for login credentials
+    #       echo "Bearer $(kubectl create token argo-workflows-server -n argo-workflows)"
+
     console.print("[bold green]Orchestrator configured successfully.[/bold green]")

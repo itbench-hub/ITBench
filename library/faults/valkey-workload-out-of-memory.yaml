@@ -17,10 +17,3 @@ tags:
   - Networking
 targets:
   - kubernetes: KubernetesService
-solution_templates:
-  templates:
-    - steps:
-        - command: kubectl -n {{ args.kubernetesObject.metadata.namespace }} run valkey-fix --rm -it --image=docker.io/valkey/valkey:9.1.2-alpine3.24 --restart=Never -- valkey-cli -h {{ args.kubernetesObject.metadata.name }} CONFIG SET maxmemory 0
-          text: Run a temporary pod to reset the Valkey maxmemory limit back to unlimited (0).
-        - command: kubectl -n {{ args.kubernetesObject.metadata.namespace }} run valkey-fix --rm -it --image=docker.io/valkey/valkey:9.1.2-alpine3.24 --restart=Never -- valkey-cli -h {{ args.kubernetesObject.metadata.name }} CONFIG SET maxmemory-policy noeviction
-          text: Optionally reset the eviction policy to its original value.

@@ -75,20 +75,6 @@ def _render_status(fault: Fault) -> None:
     console.print()
 
 
-def _render_solutions(fault: Fault) -> None:
-    if not fault.solution_templates.templates:
-        return
-
-    console.print("[bold]SOLUTIONS[/bold]")
-    for i, template in enumerate(fault.solution_templates.templates, 1):
-        console.print(f"  [dim]Template {i}:[/dim]")
-        for step in template.steps:
-            console.print(f"    • {escape(step.text)}")
-            if step.command:
-                console.print(f"      [green]$ {escape(step.command)}[/green]", soft_wrap=True)
-    console.print()
-
-
 def _render_fault(slug: str, fault: Fault) -> None:
     """Render a fault as a Rich man-page."""
     console.print()
@@ -133,8 +119,6 @@ def _render_fault(slug: str, fault: Fault) -> None:
     console.print("  # In library/scenarios/<id>/scenario.yaml", markup=False)
     _print_yaml(example)
     console.print()
-
-    _render_solutions(fault)
 
     if fault.resources:
         console.print("[bold]RESOURCES[/bold]")

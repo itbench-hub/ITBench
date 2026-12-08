@@ -6,8 +6,6 @@ from pydantic import ValidationError
 
 from itbench.models.fault import (
     FaultSignals,
-    FaultSolution,
-    FaultSolutionStep,
     PrometheusAlertNames,
     PrometheusAlertSignal,
     PrometheusSignals,
@@ -39,25 +37,12 @@ def test_ground_truth_valid() -> None:
                 ]
             )
         ),
-        solutions=[
-            [
-                FaultSolution(
-                    steps=[
-                        FaultSolutionStep(
-                            text="Rollback deployment",
-                            command="kubectl rollout undo deployment frontend -n default",
-                        )
-                    ]
-                )
-            ]
-        ],
     )
     assert len(gt.signals.prometheus.alerts) == 1
     assert gt.signals.prometheus.alerts[0].name == PrometheusAlertNames.KubePodCrashLooping
     assert len(gt.entities.faulted.kubernetes) == 1
     assert gt.entities.impacted.kubernetes == []
     assert gt.entities.unchanged.kubernetes == []
-    assert len(gt.solutions) == 1
 
 
 def test_ground_truth_signals_from_dict() -> None:
@@ -68,7 +53,6 @@ def test_ground_truth_signals_from_dict() -> None:
                 "kubernetes": {"policy_reports": [{"policy": "require-limits", "status": "fail"}]},
             },
             "entities": {"faulted": {"kubernetes": []}},
-            "solutions": [],
         }
     )
     assert gt.signals.prometheus.alerts[0].state == "pending"
@@ -78,7 +62,7 @@ def test_ground_truth_signals_from_dict() -> None:
 def test_ground_truth_legacy_alerts_key_rejected() -> None:
     with pytest.raises(ValidationError):
         GroundTruth.model_validate(
-            {"alerts": [{"name": "KubePodNotReady"}], "entities": {"faulted": {"kubernetes": []}}, "solutions": []}
+            {"alerts": [{"name": "KubePodNotReady"}], "entities": {"faulted": {"kubernetes": []}}}
         )
 
 
@@ -93,7 +77,6 @@ def test_ground_truth_entities_from_dict() -> None:
                 },
                 "impacted": {"kubernetes": []},
             },
-            "solutions": [],
         }
     )
     assert gt.entities.faulted.kubernetes[0].api_version == "apps/v1"
@@ -102,7 +85,7 @@ def test_ground_truth_entities_from_dict() -> None:
 
 def test_ground_truth_entities_requires_faulted() -> None:
     with pytest.raises(ValidationError):
-        GroundTruth.model_validate({"entities": {}, "solutions": []})
+        GroundTruth.model_validate({"entities": {}})
 
 
 def test_ground_truth_flat_entity_list_rejected() -> None:
@@ -110,7 +93,6 @@ def test_ground_truth_flat_entity_list_rejected() -> None:
         GroundTruth.model_validate(
             {
                 "entities": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "frontend"}],
-                "solutions": [],
             }
         )
 
@@ -120,7 +102,6 @@ def test_ground_truth_entities_extra_group_forbidden() -> None:
         GroundTruth.model_validate(
             {
                 "entities": {"faulted": {"kubernetes": []}, "primary": {"kubernetes": []}},
-                "solutions": [],
             }
         )
 

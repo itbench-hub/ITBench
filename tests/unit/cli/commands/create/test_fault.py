@@ -67,9 +67,6 @@ def test_create_fault_command_success(
             MagicMock(ask=MagicMock(return_value="Pods in CrashLoop")),  # expectation
             MagicMock(ask=MagicMock(return_value="https://example.com/docs")),  # resources link 1
             MagicMock(ask=MagicMock(return_value="")),  # empty to finish resources
-            MagicMock(ask=MagicMock(return_value="Check pod status")),  # solution step 1 description
-            MagicMock(ask=MagicMock(return_value="kubectl get pods")),  # solution step 1 command
-            MagicMock(ask=MagicMock(return_value="")),  # empty to finish solutions
         ]
         mock_select.return_value.ask.return_value = "Kubernetes"
         mock_checkbox.side_effect = [
@@ -91,7 +88,6 @@ def test_create_fault_command_success(
         assert data["tags"] == ["Deployment"]
         assert data["signals"]["prometheus"]["alerts"] == [{"name": "KubePodCrashLooping", "state": "firing"}]
         assert data["targets"] == [{"kubernetes": "KubernetesWorkload"}]
-        assert len(data["solution_templates"]["templates"][0]["steps"]) == 1
 
 
 def test_create_fault_command_non_tty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
