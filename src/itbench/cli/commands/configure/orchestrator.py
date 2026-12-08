@@ -15,7 +15,9 @@ def configure_orchestrator_command(kubeconfig: str, verbose: bool) -> None:
 
     Registers the environment clusters listed in the `stack.environments.kubeconfigs` group variable as
     `environment-<n>-kubeconfig` Secrets, stores the S3 credentials created by
-    `itbench generate variables aws`, and applies the `itbench-scenario-execution` WorkflowTemplate.
+    `itbench generate variables aws`, and the seeds and salt created by `itbench generate variables seed` and
+    `itbench generate variables salt`, and applies
+    the `itbench-scenario-execution` WorkflowTemplate.
     Run `itbench deploy orchestrator` first.
 
     Examples:
