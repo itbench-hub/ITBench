@@ -7,6 +7,19 @@ itbench_namespaces:
   operators: itbench-operators
   system: itbench-system
 
+itbench_randomizer_seeds:
+  fault_injection: >-
+    {{
+      lookup("ansible.builtin.env", "ITBENCH_FAULT_SEED") |
+      ansible.builtin.default(now(utc=true).timestamp(), true) |
+      ansible.builtin.int
+    }}
+  password_generation: >-
+    {{
+      lookup("ansible.builtin.env", "ITBENCH_PASSWORD_SEED") |
+      ansible.builtin.default("itbench", true)
+    }}
+
 itbench_argo_workflows:
   namespace: itbench-argo-worklows
   service_account: itbench-argo-workflows
@@ -27,7 +40,7 @@ itbench_clickhouse_databases:
               "/dev/null",
               chars=["ascii_letters", "digits"],
               length=32,
-              seed=random_password_creation_seed ~ "cu0"
+              seed=itbench_randomizer_seeds.password_generation ~ "cu0"
             )
           }}
       agent:
@@ -39,7 +52,7 @@ itbench_clickhouse_databases:
               "/dev/null",
               chars=["ascii_letters", "digits"],
               length=32,
-              seed=random_password_creation_seed ~ "cu1"
+              seed=itbench_randomizer_seeds.password_generation ~ "cu1"
             )
           }}
       jaeger:
@@ -51,7 +64,7 @@ itbench_clickhouse_databases:
               "/dev/null",
               chars=["ascii_letters", "digits"],
               length=32,
-              seed=random_password_creation_seed ~ "cu2"
+              seed=itbench_randomizer_seeds.password_generation ~ "cu2"
             )
           }}
       observability:
@@ -63,7 +76,7 @@ itbench_clickhouse_databases:
               "/dev/null",
               chars=["ascii_letters", "digits"],
               length=32,
-              seed=random_password_creation_seed ~ "cu3"
+              seed=itbench_randomizer_seeds.password_generation ~ "cu3"
             )
           }}
       recorder:
@@ -75,7 +88,7 @@ itbench_clickhouse_databases:
               "/dev/null",
               chars=["ascii_letters", "digits"],
               length=32,
-              seed=random_password_creation_seed ~ "cu4"
+              seed=itbench_randomizer_seeds.password_generation ~ "cu4"
             )
           }}
       topology:
@@ -87,7 +100,7 @@ itbench_clickhouse_databases:
               "/dev/null",
               chars=["ascii_letters", "digits"],
               length=32,
-              seed=random_password_creation_seed ~ "cu5"
+              seed=itbench_randomizer_seeds.password_generation ~ "cu5"
             )
           }}
 
@@ -119,7 +132,7 @@ itbench_kubernetes_gateways:
           "/dev/null",
           chars=["ascii_letters", "digits"],
           length=32,
-          seed=random_password_creation_seed ~ "mcp_token"
+          seed=itbench_randomizer_seeds.password_generation ~ "mcp_token"
         )
       }}
 

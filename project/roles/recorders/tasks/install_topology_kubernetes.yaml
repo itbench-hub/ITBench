@@ -128,6 +128,43 @@
           namespace: "{{ itbench_topology_managers.kubernetes.namespace }}"
     state: present
 
+# The salt comes from the generated inventory variable (`itbench generate variables salt`) or, where that file does not
+# exist (the Argo workflow pods), from the environment variable that the `itbench-salts` Secret provides.
+# The namespace is deleted on undeploy, so the Secret does not outlive the deployment.
+- name: Resolve salt for Kubernetes topology collector
+  ansible.builtin.set_fact:
+    recorders_secret_salt: >-
+      {{
+        salt_itbench_kubernetes_topology_manager |
+        ansible.builtin.default(lookup("ansible.builtin.env", "ITBENCH_KUBERNETES_TOPOLOGY_MANAGER_SALT"), true)
+      }}
+  no_log: true
+
+# A dollar sign in the salt would be read as a group reference by the collector's replacement pattern.
+- name: Fail when the salt is missing or invalid
+  ansible.builtin.fail:
+    msg: >-
+      The salt for the Kubernetes topology collector must be at least 32 letters and digits.
+      Run `itbench generate variables salt` to create it.
+  when:
+    - recorders_secret_salt is not ansible.builtin.match("^[A-Za-z0-9]{32,}$")
+
+- name: Create Secret for Kubernetes Topology Collector's secret processor
+  kubernetes.core.k8s:
+    resource_definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        labels:
+          "itbench.io/ansible-role": recorders
+          "itbench.io/layer": data
+        name: itbench-secret-salt
+        namespace: "{{ itbench_topology_managers.kubernetes.namespace }}"
+      stringData:
+        ITBENCH_SECRET_SALT: "{{ recorders_secret_salt }}"
+    state: present
+  no_log: true
+
 # The Istio receiver is always defined, but it is only added to the pipeline when the
 # Istio CRDs exist. Components that are not part of a pipeline are never started.
 - name: Deploy Kubernetes topology collector
@@ -436,9 +473,9 @@
                     (["k8sobjects/topology-istio"] if recorders_istio_present else []) +
                     (["k8sobjects/topology-kyverno"] if recorders_kyverno_present else [])
                   }}
-        env:
-          - name: ITBENCH_SECRET_SALT
-            value: "{{ topology_secret_salt }}"
+        envFrom:
+          - secretRef:
+              name: itbench-secret-salt
         image: quay.io/it-bench/opentelemetry-collector:2.0.0
         podSecurityContext:
           runAsNonRoot: true
@@ -458,13 +495,3 @@
       type: Ready
   vars:
     topology_required_namespaces: "{{ recorders_recordable_namespaces.resources | map(attribute='metadata.name') }}"
-    topology_secret_salt: >-
-      {{
-        lookup(
-          "ansible.builtin.password",
-          "/dev/null",
-          chars=["ascii_letters", "digits"],
-          length=32,
-          seed=random_password_creation_seed
-        )
-      }}
