@@ -15,7 +15,7 @@
       ansible.builtin.assert:
         that:
           - agents_image_allowlist.resources | ansible.builtin.length == 1
-          - container_image_ubi10_ubi_minimal in agents_image_allowlist.resources[0].data.images.split('\n')
+          - image_ubi10_micro.reference in agents_image_allowlist.resources[0].data.images.split('\n')
         fail_msg: Image allowlist does not contain the workload image.
         success_msg: Image allowlist contains the workload image.
 
@@ -33,7 +33,7 @@
               spec:
                 containers:
                   - name: server
-                    image: "{{ container_image_ubi10_ubi }}"
+                    image: "{{ image_ubi10_standard.reference }}"
         state: patched
       failed_when: false
       register: agents_unlisted_image_patch
@@ -56,7 +56,7 @@
     - name: Validate that the workload image did not change
       ansible.builtin.assert:
         that:
-          - agents_deployment.resources[0].spec.template.spec.containers[0].image == container_image_ubi10_ubi_minimal
+          - agents_deployment.resources[0].spec.template.spec.containers[0].image == image_ubi10_micro.reference
         fail_msg: Workload image was changed.
         success_msg: Workload image is unchanged.
 

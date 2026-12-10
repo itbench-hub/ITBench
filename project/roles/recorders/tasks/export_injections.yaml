@@ -41,14 +41,7 @@
         labels:
           "itbench.io/ansible-role": recorders
           "itbench.io/layer": data
-        name: >-
-          {{
-            "%s-%i" |
-            ansible.builtin.format(
-              itbench_data_recorders.injections.name,
-              configmap_index
-            )
-          }}
+        name: "{{ itbench_data_recorders.injections.name }}-{{ configmap_index }}"
         namespace: "{{ itbench_data_recorders.injections.namespace }}"
       spec:
         template:
@@ -62,7 +55,7 @@
                 env:
                   - name: RECORD
                     value: "{{ configmap.data['record.yaml'] }}"
-                image: "{{ container_image_ubi10_ubi_minimal }}"
+                image: "{{ image_ubi10_minimal.reference }}"
                 name: recorder
                 resources:
                   limits:
