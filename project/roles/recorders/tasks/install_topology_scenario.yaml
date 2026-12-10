@@ -28,7 +28,11 @@
             containers:
               - env:
                   - name: CLICKHOUSE_HOST
-                    value: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
+                    value: >-
+                      {{
+                        fqdn_itbench_clickhouse_database_observability.tcp |
+                        ansible.builtin.urlsplit("netloc")
+                      }}
                   - name: RECORDING_START_TIMESTAMP
                     value: "{{ '%Y-%m-%dT%H:%M:%SZ' | ansible.builtin.strftime(now(utc=true).timestamp() - (recorders_benchmark_duration_minutes * 60)) }}"
                   - name: POLL_INTERVAL_SECONDS

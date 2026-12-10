@@ -160,22 +160,15 @@
                 labels: "{{ _labels }}"
               spec:
                 containers:
-                  - args: ["-c", "sleep infinity"]
-                    command: ["/bin/sh"]
-                    image: "{{ container_image_ubi10_ubi_minimal }}"
+                  - args:
+                      - infinity
+                    command:
+                      - sleep
+                    image: "{{ image_ubi10_micro.reference }}"
                     name: worker
                     resources:
                       requests:
-                        cpu: >-
-                          {{
-                            "%im" |
-                            ansible.builtin.format(
-                              (
-                                faults_python_cpu_calculator_result.stdout |
-                                ansible.builtin.from_json
-                              ).millicores.pod
-                            )
-                          }}
+                        cpu: "{{ (faults_python_cpu_calculator_result.stdout | from_json).millicores.pod }}m"
                         memory: 25Mi
                 nodeSelector:
                   "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"

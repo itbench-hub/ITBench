@@ -35,11 +35,10 @@
     state: absent
     wait: true
   vars:
-    _regex: "{{ '(%s)$' | ansible.builtin.format('argoproj.io' | ansible.builtin.regex_escape) }}"
     definitions: >-
       {{
         argo_custom_resource_definitions.resources |
-        ansible.builtin.selectattr("spec.group", "search", _regex)
+        ansible.builtin.selectattr("spec.group", "search", "(argoproj\.io)$")
       }}
   when:
     - definitions | ansible.builtin.length > 0
