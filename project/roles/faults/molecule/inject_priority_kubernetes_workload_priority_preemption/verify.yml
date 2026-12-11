@@ -72,45 +72,56 @@
         fail_msg: Critical deployment not found or misconfigured. Fault injection failed.
         success_msg: Critical deployment found with high priority.
 
-    - name: Retrieve injection record
-      kubernetes.core.k8s_info:
-        api_version: v1
-        kind: ConfigMap
-        name: injection-0-0-priority-kubernetes-workload-priority-preemption
-        namespace: priority-k8s-workload-priority-preemption-test
-      register: faults_injection_configmap
-
+    # The PriorityClasses are not root causes. They are cluster-scoped, so their objects have no namespace.
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - faults_injection_configmap.resources | ansible.builtin.length == 1
-          - '_record.fault == {"group": 0, "id": "priority-kubernetes-workload-priority-preemption", "index": 0}'
-          - _record.targets == [_deployment]
-          - _record.objects | ansible.builtin.length == 4
-          - '_record.objects[0] == _high_priority_class | ansible.builtin.combine({"action": "created"})'
-          - '_record.objects[1] == _low_priority_class | ansible.builtin.combine({"action": "created"})'
-          - '_record.objects[2] == _deployment | ansible.builtin.combine({"action": "modified"})'
-          - '_record.objects[3] == _critical_deployment | ansible.builtin.combine({"action": "created"})'
-          - _record.updatedAt | ansible.builtin.length == 1
+          - '_metadata.fault == {"group": 0, "id": "priority-kubernetes-workload-priority-preemption", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _deployment}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _high_priority_class_entry.action.type == "created"
+          - _high_priority_class_entry.action.paths is ansible.builtin.undefined
+          - not _high_priority_class_entry.root_cause
+          - _high_priority_class_entry.object == _high_priority_class
+          - _low_priority_class_entry.action.type == "created"
+          - _low_priority_class_entry.action.paths is ansible.builtin.undefined
+          - not _low_priority_class_entry.root_cause
+          - _low_priority_class_entry.object == _low_priority_class
+          - _workload_entry.action.type == "modified"
+          - _workload_entry.action.paths == ["$.spec.template.spec.nodeSelector", "$.spec.template.spec.priorityClassName"]
+          - _workload_entry.root_cause
+          - _workload_entry.object == _deployment
+          - _critical_deployment_entry.action.type == "created"
+          - _critical_deployment_entry.action.paths is ansible.builtin.undefined
+          - _critical_deployment_entry.root_cause
+          - _critical_deployment_entry.object == _critical_deployment
         fail_msg: Injection record is missing or incorrect.
         success_msg: Injection record found.
       vars:
-        _deployment:
-          apiVersion: apps/v1
-          kind: Deployment
-          name: compromised-workload
-          namespace: priority-k8s-workload-priority-preemption-test
         _critical_deployment:
           apiVersion: apps/v1
           kind: Deployment
           name: critical-data-collector
           namespace: priority-k8s-workload-priority-preemption-test
+        _critical_deployment_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/4-entry.json') | ansible.builtin.from_json }}"
+        _deployment:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: compromised-workload
+          namespace: priority-k8s-workload-priority-preemption-test
+        _directory: /tmp/molecule-inject-priority-kubernetes-workload-priority-preemption/0-priority-kubernetes-workload-priority-preemption
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
         _high_priority_class:
           apiVersion: scheduling.k8s.io/v1
           kind: PriorityClass
           name: application-critical
+        _high_priority_class_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
         _low_priority_class:
           apiVersion: scheduling.k8s.io/v1
           kind: PriorityClass
           name: application-non-critical
-        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"
+        _low_priority_class_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"
+        _workload_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/3-entry.json') | ansible.builtin.from_json }}"

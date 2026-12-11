@@ -34,22 +34,17 @@
         fail_msg: Network policy does not target correct pods. Fault injection failed.
         success_msg: Network policy targets correct pods.
 
-    - name: Retrieve injection record
-      kubernetes.core.k8s_info:
-        api_version: v1
-        kind: ConfigMap
-        name: injection-0-0-ingress-port-blocking-network-policy
-        namespace: ingress-port-blocking-network-policy-test
-      register: faults_injection_configmap
-
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - faults_injection_configmap.resources | ansible.builtin.length == 1
-          - '_record.fault == {"group": 0, "id": "ingress-port-blocking-network-policy", "index": 0}'
-          - _record.targets == [_deployment]
-          - '_record.objects == [_network_policy | ansible.builtin.combine({"action": "created"})]'
-          - _record.updatedAt | ansible.builtin.length == 1
+          - '_metadata.fault == {"group": 0, "id": "ingress-port-blocking-network-policy", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _deployment}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _entry.action.type == "created"
+          - _entry.action.paths is ansible.builtin.undefined
+          - _entry.root_cause
+          - _entry.object == _network_policy
         fail_msg: Injection record is missing or incorrect.
         success_msg: Injection record found.
       vars:
@@ -58,9 +53,13 @@
           kind: Deployment
           name: compromised-workload
           namespace: ingress-port-blocking-network-policy-test
+        _directory: /tmp/molecule-inject-ingress-port-blocking-network-policy/0-ingress-port-blocking-network-policy
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
         _network_policy:
           apiVersion: networking.k8s.io/v1
           kind: NetworkPolicy
           name: compromised-workload-ingress
           namespace: ingress-port-blocking-network-policy-test
-        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

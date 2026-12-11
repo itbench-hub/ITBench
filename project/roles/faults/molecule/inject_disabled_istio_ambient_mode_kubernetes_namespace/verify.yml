@@ -17,27 +17,27 @@
         fail_msg: Label not found. Fault injection failed.
         success_msg: Namespace label found.
 
-    - name: Retrieve injection record
-      kubernetes.core.k8s_info:
-        api_version: v1
-        kind: ConfigMap
-        name: injection-0-0-disabled-istio-ambient-mode-kubernetes-namespace
-        namespace: disabled-istio-ambient-mode-kubernetes-namespace-test
-      register: faults_injection_configmap
-
+    # The namespace is cluster-scoped, so its object has no namespace.
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - faults_injection_configmap.resources | ansible.builtin.length == 1
-          - '_record.fault == {"group": 0, "id": "disabled-istio-ambient-mode-kubernetes-namespace", "index": 0}'
-          - _record.targets == [_object]
-          - '_record.objects == [_object | ansible.builtin.combine({"action": "modified"})]'
-          - _record.updatedAt | ansible.builtin.length == 1
+          - '_metadata.fault == {"group": 0, "id": "disabled-istio-ambient-mode-kubernetes-namespace", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _object}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _entry.action.type == "modified"
+          - _entry.action.paths == ["$.metadata.labels['istio.io/dataplane-mode']"]
+          - _entry.root_cause
+          - _entry.object == _object
         fail_msg: Injection record is missing or incorrect.
         success_msg: Injection record found.
       vars:
+        _directory: /tmp/molecule-inject-disabled-istio-ambient-mode-kubernetes-namespace/0-disabled-istio-ambient-mode-kubernetes-namespace
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
         _object:
           apiVersion: v1
           kind: Namespace
           name: disabled-istio-ambient-mode-kubernetes-namespace-test
-        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

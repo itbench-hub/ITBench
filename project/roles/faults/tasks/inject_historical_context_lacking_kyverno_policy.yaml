@@ -7,48 +7,59 @@
     namespace: "{{ _workload.namespace }}"
   register: faults_target_workload
   vars:
-    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
-- name: Record pre-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
+# The container is chosen once, because the path of the record needs its name.
+- name: Inject fault into container
   vars:
-    faults_record_targets:
-      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-
-# The workload is made non-compliant before the policy exists, and the rollout is awaited. Otherwise an admission review
-# of the workload (the patch itself, or the Deployment controller updating the object afterwards) would give the
-# policy a report entry, and the fault is about the entry that is missing.
-# A container that does not set `readOnlyRootFilesystem` is already non-compliant, so it is left alone.
-- name: Make the root filesystem of one workload container writable
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-      kind: "{{ faults_target_workload.resources[0].kind }}"
-      metadata:
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-      spec:
-        template:
-          spec:
-            containers:
-              - name: "{{ container.name }}"
-                securityContext:
-                  readOnlyRootFilesystem: false
-    state: patched
-    wait: true
-  register: faults_target_workload_update
-  vars:
-    container: >-
+    _target_container: >-
       {{
         faults_target_workload.resources[0].spec.template.spec.containers |
         ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
       }}
   when:
-    - container.securityContext.readOnlyRootFilesystem | ansible.builtin.default(false)
+    - _target_container.securityContext.readOnlyRootFilesystem | ansible.builtin.default(false)
+  block:
+    # The workload is made non-compliant before the policy exists, and the rollout is awaited. Otherwise an admission review
+    # of the workload (the patch itself, or the Deployment controller updating the object afterwards) would give the
+    # policy a report entry, and the fault is about the entry that is missing.
+    # A container that does not set `readOnlyRootFilesystem` is already non-compliant, so it is left alone.
+    - name: Make the root filesystem of one workload container writable
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+          kind: "{{ faults_target_workload.resources[0].kind }}"
+          metadata:
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: "{{ _target_container.name }}"
+                    securityContext:
+                      readOnlyRootFilesystem: false
+        state: patched
+        wait: true
+
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.template.spec.containers[?(@.name=='{{ _target_container.name }}')].securityContext.readOnlyRootFilesystem"
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+            kind: "{{ faults_target_workload.resources[0].kind }}"
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
 # The defect is `spec.evaluation.background.enabled: false`. Its default is `true`.
 - name: Create Kyverno policy requiring read-only root filesystems without background scanning
@@ -92,25 +103,19 @@
     state: present
   register: faults_target_policy
 
-# The workload is only listed when the patch above ran and changed it.
-- name: Record post-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
   vars:
-    _workload_objects:
-      - action: modified
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-    _policy_objects:
-      - action: created
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: true
+      object:
         apiVersion: "{{ faults_target_policy.result.apiVersion }}"
         kind: "{{ faults_target_policy.result.kind }}"
         name: "{{ faults_target_policy.result.metadata.name }}"
         namespace: "{{ faults_target_policy.result.metadata.namespace }}"
-    faults_record_objects: >-
-      {{
-        (_workload_objects if faults_target_workload_update is ansible.builtin.changed else []) +
-        _policy_objects
-      }}

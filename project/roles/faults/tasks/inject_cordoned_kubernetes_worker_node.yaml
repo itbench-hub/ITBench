@@ -7,17 +7,7 @@
     namespace: "{{ _workload.namespace }}"
   register: faults_target_workload
   vars:
-    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
-
-- name: Record pre-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
-  vars:
-    faults_record_targets:
-      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Inject fault
   vars:
@@ -42,6 +32,25 @@
                   "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
         state: patched
         wait: "{{ faults_target_workload.resources[0].kind != 'StatefulSet' }}"
+
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.template.spec.nodeSelector"
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+            kind: "{{ faults_target_workload.resources[0].kind }}"
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
     - name: Wait for workload to update
       kubernetes.core.k8s_info:
@@ -70,6 +79,25 @@
         name: "{{ _target_node.metadata.name }}"
         state: cordon
 
+    # The node is cluster-scoped, so it has no namespace, and it is not a root cause: the workload is.
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.unschedulable"
+          root_cause: false
+          object:
+            apiVersion: "{{ _target_node.apiVersion }}"
+            kind: "{{ _target_node.kind }}"
+            name: "{{ _target_node.metadata.name }}"
+
     # NOTE: Do not wait for the following operation to complete successfully.
     #       It will not because the node is cordoned and thus no new pods can
     #       be created on the node.
@@ -83,18 +111,21 @@
         replicas: "{{ faults_target_workload.resources[0].spec.replicas + 1 }}"
         wait: false
 
-    # The node is cluster-scoped, so it has no namespace.
-    - name: Record post-injection information
-      ansible.builtin.include_tasks:
-        file: record_injection.yaml
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '3-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
       vars:
-        faults_record_objects:
-          - action: modified
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.replicas"
+          root_cause: true
+          object:
             apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
             kind: "{{ faults_target_workload.resources[0].kind }}"
             name: "{{ faults_target_workload.resources[0].metadata.name }}"
             namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-          - action: modified
-            apiVersion: "{{ _target_node.apiVersion }}"
-            kind: "{{ _target_node.kind }}"
-            name: "{{ _target_node.metadata.name }}"

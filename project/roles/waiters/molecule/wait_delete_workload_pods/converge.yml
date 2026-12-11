@@ -3,10 +3,19 @@
   hosts:
     - localhost
   tasks:
+    - name: Create directory for injection record
+      ansible.builtin.file:
+        mode: "0755"
+        path: /tmp/molecule-wait-delete-workload-pods
+        state: directory
+
     - name: Import waiters role
       ansible.builtin.import_role:
         name: waiters
       vars:
+        waiters_localhost_storage:
+          path: /tmp/molecule-wait-delete-workload-pods
+        waiters_phase: post-injection
         waiters_tasks:
           - id: delete-workload-pods
             workload:

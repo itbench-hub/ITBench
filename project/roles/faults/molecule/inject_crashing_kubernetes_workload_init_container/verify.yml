@@ -45,35 +45,41 @@
         fail_msg: Volumes were not added to the workload. Fault injection failed.
         success_msg: Volumes were successfully added to the workload.
 
-    - name: Retrieve injection record
-      kubernetes.core.k8s_info:
-        api_version: v1
-        kind: ConfigMap
-        name: injection-0-0-crashing-kubernetes-workload-init-container
-        namespace: crashing-kubernetes-workload-init-container-test
-      register: faults_injection_configmap
-
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - faults_injection_configmap.resources | ansible.builtin.length == 1
-          - '_record.fault == {"group": 0, "id": "crashing-kubernetes-workload-init-container", "index": 0}'
-          - _record.targets == [_deployment]
-          - _record.objects | ansible.builtin.length == 2
-          - '_record.objects[0] == _config_map | ansible.builtin.combine({"action": "created"})'
-          - '_record.objects[1] == _deployment | ansible.builtin.combine({"action": "modified"})'
-          - _record.updatedAt | ansible.builtin.length == 1
+          - '_metadata.fault == {"group": 0, "id": "crashing-kubernetes-workload-init-container", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _deployment}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _config_map_entry.action.type == "created"
+          - _config_map_entry.action.paths is ansible.builtin.undefined
+          - _config_map_entry.root_cause
+          - _config_map_entry.object == _config_map
+          - _deployment_entry.action.type == "modified"
+          - _deployment_entry.action.paths == _paths
+          - not _deployment_entry.root_cause
+          - _deployment_entry.object == _deployment
         fail_msg: Injection record is missing or incorrect.
         success_msg: Injection record found.
       vars:
-        _deployment:
-          apiVersion: apps/v1
-          kind: Deployment
-          name: compromised-workload
-          namespace: crashing-kubernetes-workload-init-container-test
         _config_map:
           apiVersion: v1
           kind: ConfigMap
           name: compromised-workload-config
           namespace: crashing-kubernetes-workload-init-container-test
-        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"
+        _config_map_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _deployment:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: compromised-workload
+          namespace: crashing-kubernetes-workload-init-container-test
+        _deployment_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"
+        _directory: /tmp/molecule-inject-crashing-kubernetes-workload-init-container/0-crashing-kubernetes-workload-init-container
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _paths:
+          - "$.spec.template.spec.initContainers[?(@.name=='worker')]"
+          - "$.spec.template.spec.volumes[?(@.name=='config')]"
+          - "$.spec.template.spec.volumes[?(@.name=='scripts')]"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

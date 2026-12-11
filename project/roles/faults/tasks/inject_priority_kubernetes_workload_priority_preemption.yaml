@@ -7,17 +7,7 @@
     namespace: "{{ _workload.namespace }}"
   register: faults_target_workload
   vars:
-    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
-
-- name: Record pre-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
-  vars:
-    faults_record_targets:
-      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Create PriorityClasses
   kubernetes.core.k8s:
@@ -46,6 +36,28 @@
         value: 1
     state: present
   register: faults_target_priority_classes
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, _file_name] | ansible.builtin.path_join }}"
+    mode: "0644"
+  loop: "{{ faults_target_priority_classes.result.results }}"
+  loop_control:
+    index_var: result_index
+    label: priorityclass/{{ priorityclass.result.metadata.name }}
+    loop_var: priorityclass
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: false
+      object:
+        apiVersion: "{{ priorityclass.result.apiVersion }}"
+        kind: "{{ priorityclass.result.kind }}"
+        name: "{{ priorityclass.result.metadata.name }}"
+    _file_name: "{{ result_index + 1 }}-entry.json"
 
 - name: Inject fault
   vars:
@@ -94,6 +106,26 @@
         - faults_patched_workload.resources[0].status.currentRevision == faults_patched_workload.resources[0].status.updateRevision
       when:
         - faults_target_workload.resources[0].kind == 'StatefulSet'
+
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '3-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.template.spec.nodeSelector"
+              - "$.spec.template.spec.priorityClassName"
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+            kind: "{{ faults_target_workload.resources[0].kind }}"
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
     - name: Calculate priority pod CPU request using Python
       ansible.builtin.command:
@@ -189,26 +221,19 @@
             ansible.builtin.combine({"app.kubernetes.io/name": "critical-data-collector"})
           }}
 
-- name: Record post-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
-  vars:
-    faults_record_objects:
-      - action: created
-        apiVersion: "{{ faults_target_priority_classes.result.results[0].result.apiVersion }}"
-        kind: "{{ faults_target_priority_classes.result.results[0].result.kind }}"
-        name: "{{ faults_target_priority_classes.result.results[0].result.metadata.name }}"
-      - action: created
-        apiVersion: "{{ faults_target_priority_classes.result.results[1].result.apiVersion }}"
-        kind: "{{ faults_target_priority_classes.result.results[1].result.kind }}"
-        name: "{{ faults_target_priority_classes.result.results[1].result.metadata.name }}"
-      - action: modified
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-      - action: created
-        apiVersion: "{{ faults_target_priority_workload.result.apiVersion }}"
-        kind: "{{ faults_target_priority_workload.result.kind }}"
-        name: "{{ faults_target_priority_workload.result.metadata.name }}"
-        namespace: "{{ faults_target_priority_workload.result.metadata.namespace }}"
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '4-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: created
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_priority_workload.result.apiVersion }}"
+            kind: "{{ faults_target_priority_workload.result.kind }}"
+            name: "{{ faults_target_priority_workload.result.metadata.name }}"
+            namespace: "{{ faults_target_priority_workload.result.metadata.namespace }}"
