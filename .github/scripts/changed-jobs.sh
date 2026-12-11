@@ -55,7 +55,7 @@ emit() {
 mise_base=(mise.toml mise.lock)
 mise_components=(components/mise.toml components/mise.lock)
 
-# What `mise run install:dev` installs: `uv sync` (pyproject.toml, uv.lock) and the Ansible collections.
+# What `mise run install:dependencies:dev` installs: `uv sync` (pyproject.toml, uv.lock) and the Ansible collections.
 python_dependencies=(pyproject.toml uv.lock requirements.yaml)
 
 # Files shared by every pytest run under tests/integration.
@@ -75,7 +75,7 @@ ansible_environment=(
 )
 
 # Each scenario's create.yml and destroy.yml import the `cluster` and `tools` roles, molecule.yml passes
-# --inventory=<repo>/inventory, and the jobs run `itbench configure environment` (src) on a Kind cluster.
+# --inventory=<repo>/inventory, and the Kind create task runs `itbench configure environment` (src).
 molecule_environment=(
   src
   project/roles/cluster
@@ -102,8 +102,8 @@ emit integration-cli src tests/integration/cli "${integration_conftest[@]}" \
   clusters/kind "${ansible_environment[@]}" "${python_dependencies[@]}" \
   "${mise_base[@]}"
 emit integration-kops-cli clusters/kops "${mise_base[@]}"
-emit integration-kind clusters/kind "${python_dependencies[@]}" "${mise_base[@]}"
-emit integration-minikube clusters/minikube "${python_dependencies[@]}" "${mise_base[@]}"
+emit integration-kind clusters/kind src "${python_dependencies[@]}" "${mise_base[@]}"
+emit integration-minikube clusters/minikube src "${python_dependencies[@]}" "${mise_base[@]}"
 
 # run-molecule-tests.yaml
 emit molecule-agents project/roles/agents "${molecule_environment[@]}"

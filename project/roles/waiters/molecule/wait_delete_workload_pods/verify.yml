@@ -130,3 +130,59 @@
           - waiters_statefulset_pending_pods.resources | ansible.builtin.length <= waiters_statefulset_pending.resources[0].status.replicas
         fail_msg: Pending StatefulSet pod count validation failed. Found {{ waiters_statefulset_pending_pods.resources | ansible.builtin.length }} pods.
         success_msg: Pending StatefulSet pods were deleted and new pods exist within replica count limits.
+
+    - name: Validate waiter record
+      ansible.builtin.assert:
+        that:
+          - "_metadata.waiter == {'id': 'delete-workload-pods', 'index': _index, 'phase': 'post-injection'}"
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _entries | ansible.builtin.length == 2
+          - _entries | ansible.builtin.map(attribute="action.type") | ansible.builtin.unique | ansible.builtin.list == ["modified"]
+          - _paths == ["$.spec.replicas"]
+          - _entries | ansible.builtin.map(attribute="root_cause") | ansible.builtin.unique | ansible.builtin.list == [false]
+          - _entries | ansible.builtin.map(attribute="object") | ansible.builtin.unique | ansible.builtin.list == [item.object]
+        fail_msg: Waiter record for {{ item.object.name }} is missing or incorrect.
+        success_msg: Waiter record for {{ item.object.name }} found.
+      loop:
+        - object:
+            apiVersion: apps/v1
+            kind: Deployment
+            name: test-deployment-standard
+            namespace: delete-workload-pods-test
+        - object:
+            apiVersion: apps/v1
+            kind: Deployment
+            name: test-deployment-pending
+            namespace: delete-workload-pods-test
+        - object:
+            apiVersion: apps/v1
+            kind: StatefulSet
+            name: test-statefulset-standard
+            namespace: delete-workload-pods-test
+        - object:
+            apiVersion: apps/v1
+            kind: StatefulSet
+            name: test-statefulset-pending
+            namespace: delete-workload-pods-test
+      loop_control:
+        index_var: _index
+        label: "{{ item.object.name }}"
+      vars:
+        _directory: /tmp/molecule-wait-delete-workload-pods/post-injection/{{ _index }}-delete-workload-pods
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _entries:
+          - "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+          - "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _paths: "{{ _entries | ansible.builtin.map(attribute='action.paths') | ansible.builtin.flatten | ansible.builtin.unique }}"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"
+
+    - name: Validate waiter summary
+      ansible.builtin.assert:
+        that:
+          - _summary.waiters == 4
+        fail_msg: Waiter summary is missing or incorrect.
+        success_msg: Waiter summary found.
+      vars:
+        _summary: "{{ lookup('ansible.builtin.file', '/tmp/molecule-wait-delete-workload-pods/post-injection/summary.json') | ansible.builtin.from_json }}"

@@ -30,7 +30,6 @@ from itbench.models.scenario import (
     ScenarioFaultInjection,
 )
 from itbench.paths import repository
-from itbench.utils.ground_truth import generate_ground_truth
 
 _DOMAINS: list[str] = [domain.value for domain in ScenarioDomain]
 
@@ -147,7 +146,7 @@ def _ask_fault_block() -> ScenarioFault | None:
 
 @click.command(name="scenario", help="Interactively create and scaffold a new scenario.")
 def create_scenario_command() -> None:
-    """Interactively scaffold a new scenario, its ground truth, and an optional extra_vars file."""
+    """Interactively scaffold a new scenario and an optional extra_vars file."""
     if not sys.stdin.isatty():
         fail("[red]Input is not interactive. This command must be run in a terminal.[/red]")
 
@@ -215,9 +214,6 @@ def create_scenario_command() -> None:
         encoding="utf-8",
     )
     console.print(f"\n[green]Created scenario → {scenario_path}[/green]")
-
-    gt_path = generate_ground_truth(scenario, scenario_dir)
-    console.print(f"[green]Generated ground truth → {gt_path}[/green]")
 
     add_custom = questionary.confirm(
         "\nDo you want to add custom extra variables (extra_variables)?", default=False

@@ -6,7 +6,28 @@ argument_specs:
     short_description: Wait for a condition before or after faults are injected.
     description:
       - Each waiter runs `tasks/wait_<id>.yaml`, with dashes in the `id` replaced by underscores.
+      - >-
+        Every waiter writes its record as files into a temporary `<waiters_phase>/` directory:
+        `<position in waiters_tasks>-<id>/` holds `metadata.json`, `0-status.json`, `1-status.json` and one
+        `<n>-entry.json` per change, and `summary.json` sits next to them. The `<waiters_phase>/` directory is copied into
+        `waiters_localhost_storage.path` at the end, also when a waiter failed.
     options:
+      waiters_localhost_storage:
+        description: Where to keep the waiter record. Without `path`, the record is dropped.
+        options:
+          path:
+            description: Existing directory on the machine that runs the playbook that receives the waiter record.
+            required: false
+            type: str
+        required: false
+        type: dict
+      waiters_phase:
+        choices:
+          - pre-injection
+          - post-injection
+        description: Whether the waiters run before or after the faults are injected. Names the record directory.
+        required: true
+        type: str
       waiters_tasks:
         description: The waiters to run, in order.
         elements: dict

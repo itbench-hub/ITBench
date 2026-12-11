@@ -1,41 +1,59 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
-
-- name: Include worker nodes validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_worker_nodes.yaml
-
-- name: Select an available worker node randomly
-  ansible.builtin.set_fact:
-    faults_node: "{{ faults_sandbox_nodes | ansible.builtin.random(seed=random_fault_injection_seed) }}"
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Update workload node selector
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
             nodeSelector:
-              "kubernetes.io/hostname": |-
+              "kubernetes.io/hostname": >-
                 {{
-                  [
-                    faults_node.metadata.name[:(insert_index | ansible.builtin.int)],
-                    faults_node.metadata.name[(insert_index | ansible.builtin.int):]
-                  ] |
-                  ansible.builtin.join("o")
+                  _target_node.metadata.name[:insert_index] ~ "o" ~
+                  _target_node.metadata.name[insert_index:]
                 }}
     state: patched
   vars:
-    insert_index: |-
+    _target_node: >-
       {{
-        range(1, (faults_node.metadata.name | ansible.builtin.length)) |
-        ansible.builtin.list |
-        ansible.builtin.random(seed=random_fault_injection_seed)
+        query("kubernetes.core.k8s", api_version= "v1", kind="Node", label_selector="itbench.io/sandbox=true") |
+        ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
       }}
+    insert_index: >-
+      {{
+        (_target_node.metadata.name | ansible.builtin.length) |
+        ansible.builtin.random(start=1, seed=itbench_randomizer_seeds.fault_injection)
+      }}
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.template.spec.nodeSelector['kubernetes.io/hostname']"
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

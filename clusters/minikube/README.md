@@ -17,7 +17,7 @@
 ## Installation
 
 >[!NOTE]
->Minikube is installed and managed by mise. Run the following commands from the `clusters/minikube` directory to install it. It does not need to be installed independently of this process.
+>Minikube and uv are installed and managed by mise. Run the following commands from the `clusters/minikube` directory to install them. Neither tool needs to be installed independently of this process.
 >```shell
 >cd clusters/minikube
 >mise install
@@ -108,11 +108,12 @@ kubectl cluster-info
 
 ### Resource Check
 
-The create commands first run `itbench check resources localhost` to compare the machine's CPUs and memory with the cluster's requirements. A shortfall is reported as a warning and does not stop the cluster from being created. The check can also be run on its own:
+Before creating a cluster, you can compare the machine's CPUs and memory with the cluster's requirements. This needs the ITBench CLI, so run it from the root of the repository after `mise run install:dependencies`. A shortfall is reported as a warning only, and the create commands do not run the check:
 
 ```shell
 uv run itbench check resources localhost
 uv run itbench check resources localhost --only environment
+uv run itbench check resources localhost --only orchestrator
 ```
 
 ### Orchestrator Cluster
@@ -146,6 +147,8 @@ mise run destroy:cluster:orchestrator
 ```shell
 mise run create:cluster:environment
 ```
+
+The cluster has 3 nodes: the control plane and 2 workers. The task also runs `itbench configure environment` against it, which taints the sandbox worker nodes and needs at least 2 workers. It runs the ITBench CLI from the root of the repository with the `uv` that mise installs, so `mise run install:dependencies` is not needed first. The first run builds the CLI's environment in the repository root.
 
 2. Open a new terminal window and run the following command to start the Minikube tunnel
 ```shell

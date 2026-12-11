@@ -1,7 +1,13 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Create network policy for workload
   kubernetes.core.k8s:
@@ -9,12 +15,30 @@
       apiVersion: networking.k8s.io/v1
       kind: NetworkPolicy
       metadata:
-        labels: "{{ faults_kubernetes_object.metadata.labels | ansible.builtin.default({}) }}"
-        name: "{{ faults_kubernetes_object.metadata.name }}-ingress"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        labels: "{{ faults_target_workload.resources[0].metadata.labels | ansible.builtin.default({}) }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}-ingress"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         podSelector:
-          matchLabels: "{{ faults_kubernetes_object.spec.template.metadata.labels }}"
+          matchLabels: "{{ faults_target_workload.resources[0].spec.template.metadata.labels }}"
         policyTypes:
           - Ingress
     state: present
+  register: faults_target_network_policy
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_network_policy.result.apiVersion }}"
+        kind: "{{ faults_target_network_policy.result.kind }}"
+        name: "{{ faults_target_network_policy.result.metadata.name }}"
+        namespace: "{{ faults_target_network_policy.result.metadata.namespace }}"

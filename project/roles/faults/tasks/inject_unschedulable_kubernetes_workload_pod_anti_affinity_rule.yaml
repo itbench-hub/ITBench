@@ -1,7 +1,13 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Create DaemonSet
   kubernetes.core.k8s:
@@ -11,7 +17,7 @@
       metadata:
         labels: "{{ labels }}"
         name: application-operator
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         selector:
           matchLabels: "{{ labels }}"
@@ -21,30 +27,47 @@
           spec:
             containers:
               - args:
-                  - -c
-                  - "sleep infinity"
+                  - infinity
                 command:
-                  - /bin/sh
-                image: "{{ container_image_ubi10_ubi_minimal }}"
+                  - sleep
+                image: "{{ image_ubi10_micro.reference }}"
                 name: worker
     state: present
     wait: true
+  register: faults_target_daemon_set
   vars:
     labels: >-
       {{
-        faults_kubernetes_object.metadata.labels |
+        faults_target_workload.resources[0].metadata.labels |
         ansible.builtin.default({}) |
         ansible.builtin.combine({"app.kubernetes.io/name": "application-operator"})
       }}
 
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: false
+      object:
+        apiVersion: "{{ faults_target_daemon_set.result.apiVersion }}"
+        kind: "{{ faults_target_daemon_set.result.kind }}"
+        name: "{{ faults_target_daemon_set.result.metadata.name }}"
+        namespace: "{{ faults_target_daemon_set.result.metadata.namespace }}"
+
 - name: Update workload containers
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
@@ -59,3 +82,22 @@
                             - application-operator
                     topologyKey: kubernetes.io/hostname
     state: patched
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.template.spec.affinity"
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

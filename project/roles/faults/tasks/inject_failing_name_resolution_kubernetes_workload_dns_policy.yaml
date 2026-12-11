@@ -1,32 +1,66 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Update workload dns policy
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
             dnsPolicy: Default
     state: patched
+    wait: "{{ faults_target_workload.resources[0].kind != 'StatefulSet' }}"
 
 - name: Wait for workload to update
   kubernetes.core.k8s_info:
-    api_version: "{{ faults_kubernetes_object.apiVersion }}"
-    kind: "{{ faults_kubernetes_object.kind }}"
-    name: "{{ faults_kubernetes_object.metadata.name }}"
-    namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+    api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
+    kind: "{{ faults_target_workload.resources[0].kind }}"
+    name: "{{ faults_target_workload.resources[0].metadata.name }}"
+    namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
   delay: 15
   register: faults_patched_workload
   retries: 20
   until:
-    - faults_patched_workload.api_found
     - faults_patched_workload.resources | ansible.builtin.length == 1
-    - faults_patched_workload.resources[0].status.availableReplicas == faults_patched_workload.resources[0].status.replicas
+    - faults_patched_workload.resources[0].status.observedGeneration is ansible.builtin.defined
+    - faults_patched_workload.resources[0].status.observedGeneration >= faults_patched_workload.resources[0].metadata.generation
+    - faults_patched_workload.resources[0].status.availableReplicas is ansible.builtin.defined
+    - faults_patched_workload.resources[0].status.availableReplicas == faults_patched_workload.resources[0].spec.replicas
+    - faults_patched_workload.resources[0].status.updatedReplicas is ansible.builtin.defined
+    - faults_patched_workload.resources[0].status.updatedReplicas == faults_patched_workload.resources[0].spec.replicas
+    - faults_patched_workload.resources[0].status.currentRevision is ansible.builtin.defined
+    - faults_patched_workload.resources[0].status.currentRevision == faults_patched_workload.resources[0].status.updateRevision
+  when:
+    - faults_target_workload.resources[0].kind == 'StatefulSet'
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.template.spec.dnsPolicy"
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

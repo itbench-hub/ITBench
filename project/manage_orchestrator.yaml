@@ -3,6 +3,18 @@
   hosts:
     - localhost
   pre_tasks:
+    - name: Fail playbook with `missing variable` error
+      ansible.builtin.fail:
+        msg: >-
+          Unable to find a valid generated salt in the inventory.
+          Please run `itbench generate variables salt` to create the group variable file.
+      tags:
+        - configure
+      when:
+        - >-
+          salt_itbench_kubernetes_topology_manager is ansible.builtin.undefined or
+          salt_itbench_kubernetes_topology_manager is not ansible.builtin.match("^[A-Za-z0-9]{32,}$")
+
     - name: Resolve helm binary path from mise
       ansible.builtin.set_fact:
         mise_helm_path: "{{ lookup('ansible.builtin.pipe', 'mise which helm') }}"

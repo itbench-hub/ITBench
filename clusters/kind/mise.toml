@@ -9,13 +9,13 @@
 CILIUM_VERSION = "1.20.5"
 
 [tasks."create:cluster:environment"]
-description = "Create the local environment Kind cluster and export its kubeconfig"
+description = "Create and configure the local environment Kind cluster and export its kubeconfig"
 run = [
-    "uv run itbench check resources localhost --only environment",
     "mkdir -p kubeconfigs",
     "kind create cluster --config configs/environment.yaml --kubeconfig kubeconfigs/kind-environment",
     "helm install cilium oci://quay.io/cilium/charts/cilium --version $CILIUM_VERSION --namespace kube-system --set ipam.mode=kubernetes --set cni.exclusive=false --set socketLB.enabled=true --set socketLB.hostNamespaceOnly=true",
-    "uv run python scripts/approve_kubelet_csrs.py kubeconfigs/kind-environment",
+    "bash scripts/approve-kubelet-csrs.sh kubeconfigs/kind-environment",
+    "uv run --project ../.. --no-dev itbench configure environment --kubeconfig kubeconfigs/kind-environment",
     'echo "Run the following command to access the cluster (kind-environment) using kubectl:"',
     'echo "export KUBECONFIG=$PWD/kubeconfigs/kind-environment"',
 ]
@@ -23,11 +23,10 @@ run = [
 [tasks."create:cluster:orchestrator"]
 description = "Create the local orchestrator Kind cluster and export its kubeconfig"
 run = [
-    "uv run itbench check resources localhost --only orchestrator",
     "mkdir -p kubeconfigs",
     "kind create cluster --config configs/orchestrator.yaml --kubeconfig kubeconfigs/kind-orchestrator",
     "helm install cilium oci://quay.io/cilium/charts/cilium --version $CILIUM_VERSION --namespace kube-system --set ipam.mode=kubernetes",
-    "uv run python scripts/approve_kubelet_csrs.py kubeconfigs/kind-orchestrator",
+    "bash scripts/approve-kubelet-csrs.sh kubeconfigs/kind-orchestrator",
     'echo "Run the following command to access the cluster (kind-orchestrator) using kubectl:"',
     'echo "export KUBECONFIG=$PWD/kubeconfigs/kind-orchestrator"',
 ]

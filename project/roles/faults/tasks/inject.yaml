@@ -1,13 +1,50 @@
 ---
-- name: Include injection tasks
-  ansible.builtin.include_tasks:
-    apply:
-      tags:
-        - inject_faults
+- name: Create starting timestamp
+  ansible.builtin.set_fact:
+    faults_start: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+  no_log: true
+
+- name: Create temporary directory for the injection record
+  ansible.builtin.tempfile:
+    prefix: injections-
+    state: directory
+  register: faults_root_directory
+
+- name: Execute fault injections
+  block:
+    - name: Include injection tasks
+      ansible.builtin.include_tasks:
+        apply:
+          tags:
+            - inject_faults
+        file: execute_injection.yaml
+      loop: "{{ faults_injection_tasks }}"
+      loop_control:
+        index_var: injection_task_index
+        label: task/{{ injection_task.id }}
+        loop_var: injection_task
+  always:
+    - name: Create injection summary
+      ansible.builtin.copy:
+        content: "{{ _contents | ansible.builtin.to_nice_json }}"
+        dest: "{{ [faults_root_directory.path, 'summary.json'] | ansible.builtin.path_join }}"
+        mode: "0755"
       vars:
-        fault_args: "{{ injection_task }}"
-    file: "inject_{{ injection_task.id | ansible.builtin.replace('-', '_') }}.yaml"
-  loop: "{{ faults_injection_tasks }}"
-  loop_control:
-    label: task/{{ injection_task.id }}
-    loop_var: injection_task
+        _contents:
+          ended: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+          injections: "{{ faults_injection_tasks | ansible.builtin.length }}"
+          started: "{{ faults_start }}"
+
+    - name: Copy injection records into localhost storage
+      ansible.builtin.copy:
+        dest: "{{ faults_localhost_storage.path }}"
+        mode: "0755"
+        src: "{{ faults_root_directory.path }}/"
+      when:
+        - faults_localhost_storage is ansible.builtin.defined
+        - faults_localhost_storage.path is ansible.builtin.defined
+
+    - name: Delete temporary directory of the injection record
+      ansible.builtin.file:
+        path: "{{ faults_root_directory.path }}"
+        state: absent

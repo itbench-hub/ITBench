@@ -1,17 +1,16 @@
 ---
 - name: Install Argo Workflows
   kubernetes.core.helm:
-    chart_ref: "{{ helm_chart_argo_workflows.reference }}"
-    chart_version: "{{ helm_chart_argo_workflows.version }}"
+    chart_ref: "{{ helm_chart_argo_workflows.url }}"
     release_name: "{{ helm_release_argo_workflows.name }}"
     release_namespace: "{{ helm_release_argo_workflows.namespace }}"
     release_state: present
     release_values:
       controller:
         workflowNamespaces:
-          - "{{ helm_release_argo_workflows.namespace }}"
+          - "{{ itbench_argo_workflows.namespace }}"
       server:
-        httpRoute:
+        httproute:
           enabled: true
           parentRefs:
             - name: "{{ itbench_kubernetes_gateways.argo.name }}"
@@ -35,5 +34,13 @@
                       - name: X-XSS-Protection
                         value: "0"
                   type: ResponseHeaderModifier
+              matches:
+                - path:
+                    type: PathPrefix
+                    value: /
+      workflow:
+        serviceAccount:
+          create: true
+          name: "{{ itbench_argo_workflows.service_account }}"
     timeout: 10m0s
     wait: true

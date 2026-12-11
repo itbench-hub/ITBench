@@ -20,3 +20,30 @@
           - faults_deployment.resources[0].spec.template.spec.containers[0].resources.requests.memory == "5Mi"
         fail_msg: Container resources were not updated correctly. Fault injection failed.
         success_msg: Container resources were updated.
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - '_metadata.fault == {"group": 0, "id": "insufficient-kubernetes-workload-container-resources", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _object}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _entry.action.type == "modified"
+          - _entry.action.paths == [_path]
+          - _entry.root_cause
+          - _entry.object == _object
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _container: "{{ faults_deployment.resources[0].spec.template.spec.containers[0].name }}"
+        _directory: /tmp/molecule-inject-insufficient-kubernetes-workload-container-resources/0-insufficient-kubernetes-workload-container-resources
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _object:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: compromised-workload
+          namespace: insufficient-kubernetes-workload-container-resources-test
+        _path: "$.spec.template.spec.containers[?(@.name=='{{ _container }}')].resources"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

@@ -103,3 +103,40 @@
         - failed_results | ansible.builtin.length > 0
       retries: 30
       delay: 5
+
+    # The scenario creates the workload with a read-only root filesystem, so the fault patches it before it creates the policy.
+    # The workload entry is written only when the fault patches the workload, so the policy entry is always `2-entry.json`.
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - '_metadata.fault == {"group": 0, "id": "historical-context-lacking-kyverno-policy", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _deployment}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _workload_entry.action.type == "modified"
+          - _workload_entry.action.paths == ["$.spec.template.spec.containers[?(@.name=='server')].securityContext.readOnlyRootFilesystem"]
+          - _workload_entry.root_cause
+          - _workload_entry.object == _deployment
+          - _policy_entry.action.type == "created"
+          - _policy_entry.action.paths is ansible.builtin.undefined
+          - _policy_entry.root_cause
+          - _policy_entry.object == _policy
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _deployment:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: test-workload
+          namespace: "{{ verify_namespace }}"
+        _directory: /tmp/molecule-inject-historical-context-lacking-kyverno-policy/0-historical-context-lacking-kyverno-policy
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _policy:
+          apiVersion: policies.kyverno.io/v1
+          kind: NamespacedValidatingPolicy
+          name: require-read-only-root-filesystem
+          namespace: "{{ verify_namespace }}"
+        _policy_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"
+        _workload_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"

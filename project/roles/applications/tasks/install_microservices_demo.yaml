@@ -31,8 +31,7 @@
 
 - name: Install Microservices Demo (Online Boutique)
   kubernetes.core.helm:
-    chart_ref: "{{ helm_chart_microservices_demo.reference }}"
-    chart_version: "{{ helm_chart_microservices_demo.version }}"
+    chart_ref: "{{ helm_chart_microservices_demo.url }}"
     release_name: "{{ helm_release_microservices_demo.name }}"
     release_namespace: "{{ applications_microservices_demo_namespace }}"
     release_state: present
@@ -248,19 +247,8 @@
     label: deployment/{{ deployment.name }}
     loop_var: deployment
   vars:
-    instrumentation_key: >-
-      {{
-        "instrumentation.opentelemetry.io/inject-%s" |
-        ansible.builtin.format(deployment.language)
-      }}
-    instrumentation_value: >-
-      {{
-        "%s/%s" |
-        ansible.builtin.format(
-          helm_release_microservices_demo.name,
-          applications_microservices_demo_namespace
-        )
-      }}
+    instrumentation_key: "instrumentation.opentelemetry.io/inject-{{ deployment.language }}"
+    instrumentation_value: "{{ helm_release_microservices_demo.name }}/{{ applications_microservices_demo_namespace }}"
 
 # checkoutservice, frontend and productcatalogservice trace natively over OTLP gRPC. The chart only
 # sets these variables when its own Google Cloud collector is enabled, so set them here.

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from itbench.utils.ansible_vault import resolve_vault_password, vault_encrypt
+from itbench.utils.ansible_vault import VaultEncryptedUnicode, dump_vault_yaml, resolve_vault_password, vault_encrypt
 
 # ---------------------------------------------------------------------------
 # resolve_vault_password
@@ -87,3 +87,19 @@ def test_vault_encrypt_is_decryptable() -> None:
     secret = VaultSecret(password.encode())
     vault = VaultLib(secrets=[("default", secret)])
     assert vault.decrypt(ciphertext).decode() == plaintext
+
+
+# ---------------------------------------------------------------------------
+# dump_vault_yaml
+# ---------------------------------------------------------------------------
+
+
+def test_dump_vault_yaml_formats_encrypted_string_with_vault_tag() -> None:
+    data = {
+        "aws_region": "us-east-1",
+        "aws_access_key_id": VaultEncryptedUnicode("$ANSIBLE_VAULT;1.1;AES256\n313233\n"),
+    }
+    result = dump_vault_yaml(data)
+    assert result.startswith("---\n")
+    assert "aws_region: us-east-1\n" in result
+    assert "aws_access_key_id: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  313233\n" in result

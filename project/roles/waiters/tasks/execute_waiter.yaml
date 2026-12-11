@@ -1,0 +1,65 @@
+---
+- name: Create directory for injection record
+  ansible.builtin.file:
+    mode: "0755"
+    path: "{{ [waiters_root_directory.path, _name] | ansible.builtin.path_join }}"
+    state: directory
+  register: waiters_record_directory
+  vars:
+    _name: "{{ waiter_task_index }}-{{ waiter_task.id }}"
+
+- name: Write metadata record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [waiters_record_directory.path, 'metadata.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      waiter:
+        id: "{{ waiter_task.id }}"
+        index: "{{ waiter_task_index }}"
+        phase: "{{ waiters_phase }}"
+
+- name: Write status record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [waiters_record_directory.path, '0-status.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      status: started
+      timestamp: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+
+- name: Execute task
+  block:
+    - name: Run waiter
+      ansible.builtin.include_tasks:
+        apply:
+          tags:
+            - inject_faults
+        file: "wait_{{ waiter_task.id | ansible.builtin.replace('-', '_') }}.yaml"
+
+    - name: Write status record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [waiters_record_directory.path, '1-status.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          status: completed
+          timestamp: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+
+  rescue:
+    - name: Write status record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [waiters_record_directory.path, '1-status.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          status: failed
+          timestamp: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+
+    - name: Fail playbook with `wait failure` error
+      ansible.builtin.fail:
+        msg: "{{ waiter_task.id }} wait failed: {{ ansible_failed_result.msg | ansible.builtin.default('') }}"

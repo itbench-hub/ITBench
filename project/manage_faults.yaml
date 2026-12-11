@@ -1,22 +1,99 @@
 ---
+# `inject_faults` and `remove_faults` select the tasks of this playbook. The imported roles carry their own tags, so the
+# `import_role` tasks and the block around them are not tagged: a tag on a block would also select the removal tasks of
+# the faults role.
+#
+# The injection record of the group is written to `<local storage directory>/<group>-fault/` on this machine: the faults
+# role adds an `<index>-<id>/` directory for every injection and a `summary.json`, the waiters role adds a `pre-injection/`
+# and a `post-injection/` directory, and this playbook adds `duration.json`. The roles copy their part at the end, also when
+# the group failed. Without local storage the record is dropped. `generate ground-truth` needs it.
 - name: Manage SRE and FinOps Scenario Faults
   hosts:
     - localhost
+  vars:
+    _localhost_directory: >-
+      {{
+        storage_localhost_directory |
+        ansible.builtin.default(
+          itbench_storage.localhost.directory |
+          ansible.builtin.default(undef())
+        )
+      }}
+    faults_injection_group: "{{ injection_group | ansible.builtin.default(0) }}"
+  pre_tasks:
+    - name: Configure localhost storage
+      tags:
+        - inject_faults
+      block:
+        - name: Warn that the injection record is dropped
+          ansible.builtin.debug:
+            msg: >-
+              Local storage is not configured, so the injection record of the group is not kept and
+              `itbench generate ground-truth` cannot use it. Run `itbench generate variables localhost`, or set
+              ITBENCH_LOCALHOST_DIRECTORY environment variable.
+          when:
+            - _localhost_directory is ansible.builtin.undefined
+
+        - name: Create directory for injection record
+          ansible.builtin.file:
+            mode: "0755"
+            path: "{{ [_localhost_directory, _name] | ansible.builtin.path_join }}"
+            state: directory
+          register: injection_record_directory
+          vars:
+            _name: "{{ faults_injection_group }}-fault"
+          when:
+            - _localhost_directory is ansible.builtin.defined
   tasks:
-    - name: Import waiters role
-      ansible.builtin.import_role:
-        name: waiters
-      vars:
-        waiters_tasks: "{{ pre_injection_tasks | ansible.builtin.default([]) }}"
+    - name: Create starting timestamp
+      ansible.builtin.set_fact:
+        _start: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+      no_log: true
 
-    - name: Import faults role
-      ansible.builtin.import_role:
-        name: faults
+    - name: Execute fault management processing
       vars:
-        faults_injection_tasks: "{{ injection_tasks | ansible.builtin.default([]) }}"
+        _record_storage: >-
+          {{
+            (injection_record_directory.path is ansible.builtin.defined) |
+            ansible.builtin.ternary(
+              {'path': injection_record_directory.path},
+              {}
+            )
+          }}
+        waiters_localhost_storage: "{{ _record_storage }}"
+      block:
+        - name: Import waiters role
+          ansible.builtin.import_role:
+            name: waiters
+          vars:
+            waiters_phase: pre-injection
+            waiters_tasks: "{{ pre_injection_tasks | ansible.builtin.default([]) }}"
 
-    - name: Import waiters role
-      ansible.builtin.import_role:
-        name: waiters
-      vars:
-        waiters_tasks: "{{ post_injection_tasks | ansible.builtin.default([]) }}"
+        - name: Import faults role
+          ansible.builtin.import_role:
+            name: faults
+          vars:
+            faults_injection_tasks: "{{ injection_tasks | ansible.builtin.default([]) }}"
+            faults_localhost_storage: "{{ _record_storage }}"
+
+        - name: Import waiters role
+          ansible.builtin.import_role:
+            name: waiters
+          vars:
+            waiters_phase: post-injection
+            waiters_tasks: "{{ post_injection_tasks | ansible.builtin.default([]) }}"
+
+      always:
+        - name: Write duration record
+          ansible.builtin.copy:
+            content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+            dest: "{{ [injection_record_directory.path, 'duration.json'] | ansible.builtin.path_join }}"
+            mode: "0644"
+          tags:
+            - inject_faults
+          vars:
+            _content:
+              ended: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+              started: "{{ _start }}"
+          when:
+            - injection_record_directory.path is ansible.builtin.defined

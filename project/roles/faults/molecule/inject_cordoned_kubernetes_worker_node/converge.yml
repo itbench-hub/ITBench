@@ -3,10 +3,17 @@
   hosts:
     - localhost
   tasks:
+    - name: Create directory for injection record
+      ansible.builtin.file:
+        mode: "0755"
+        path: /tmp/molecule-inject-cordoned-kubernetes-worker-node
+        state: directory
+
     - name: Import faults role
       ansible.builtin.import_role:
         name: faults
       vars:
+        faults_injection_group: 0
         faults_injection_tasks:
           - id: cordoned-kubernetes-worker-node
             targets:
@@ -15,3 +22,5 @@
                   kind: Deployment
                   name: compromised-workload
                   namespace: cordoned-kubernetes-worker-node-test
+        faults_localhost_storage:
+          path: /tmp/molecule-inject-cordoned-kubernetes-worker-node
