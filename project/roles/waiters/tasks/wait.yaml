@@ -1,0 +1,57 @@
+---
+- name: Create starting timestamp
+  ansible.builtin.set_fact:
+    waiters_start: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+  no_log: true
+
+- name: Create temporary directory for the injection record
+  ansible.builtin.tempfile:
+    prefix: waiters-
+    state: directory
+  register: waiters_temporary_directory
+
+- name: Create directory for the injection record
+  ansible.builtin.file:
+    mode: "0755"
+    path: "{{ [waiters_temporary_directory.path, waiters_phase] | ansible.builtin.path_join }}"
+    state: directory
+  register: waiters_root_directory
+
+- name: Execute wait tasks
+  block:
+    - name: Include wait tasks
+      ansible.builtin.include_tasks:
+        apply:
+          tags:
+            - inject_faults
+        file: execute_waiter.yaml
+      loop: "{{ waiters_tasks }}"
+      loop_control:
+        index_var: waiter_task_index
+        label: task/{{ waiter_task.id }}
+        loop_var: waiter_task
+  always:
+    - name: Create injection summary
+      ansible.builtin.copy:
+        content: "{{ _contents | ansible.builtin.to_nice_json }}"
+        dest: "{{ [waiters_root_directory.path, 'summary.json'] | ansible.builtin.path_join }}"
+        mode: "0755"
+      vars:
+        _contents:
+          ended: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+          waiters: "{{ waiters_tasks | ansible.builtin.length }}"
+          started: "{{ waiters_start }}"
+
+    - name: Copy injection records into localhost storage
+      ansible.builtin.copy:
+        dest: "{{ waiters_localhost_storage.path }}"
+        mode: "0755"
+        src: "{{ waiters_root_directory.path }}"
+      when:
+        - waiters_localhost_storage is ansible.builtin.defined
+        - waiters_localhost_storage.path is ansible.builtin.defined
+
+    - name: Delete temporary directory of the injection record
+      ansible.builtin.file:
+        path: "{{ waiters_temporary_directory.path }}"
+        state: absent

@@ -48,24 +48,22 @@
         fail_msg: Workload label 'istio.io/dataplane-mode' not set to 'none'. Fault injection failed.
         success_msg: Workload label 'istio.io/dataplane-mode' is set to 'none'.
 
-    - name: Retrieve injection record
-      kubernetes.core.k8s_info:
-        api_version: v1
-        kind: ConfigMap
-        name: injection-0-0-strict-mutual-tls-istio-service-mesh-enforcement
-        namespace: strict-mtls-test
-      register: faults_injection_configmap
-
+    # The peer authentication is not a root cause: the workload that opts out of the mesh is.
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - faults_injection_configmap.resources | ansible.builtin.length == 1
-          - '_record.fault == {"group": 0, "id": "strict-mutual-tls-istio-service-mesh-enforcement", "index": 0}'
-          - _record.targets == [_deployment]
-          - _record.objects | ansible.builtin.length == 2
-          - '_record.objects[0] == _peer_authentication | ansible.builtin.combine({"action": "created"})'
-          - '_record.objects[1] == _deployment | ansible.builtin.combine({"action": "modified"})'
-          - _record.updatedAt | ansible.builtin.length == 1
+          - '_metadata.fault == {"group": 0, "id": "strict-mutual-tls-istio-service-mesh-enforcement", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _deployment}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _peer_authentication_entry.action.type == "created"
+          - _peer_authentication_entry.action.paths is ansible.builtin.undefined
+          - not _peer_authentication_entry.root_cause
+          - _peer_authentication_entry.object == _peer_authentication
+          - _workload_entry.action.type == "modified"
+          - _workload_entry.action.paths == ["$.spec.template.metadata.labels['istio.io/dataplane-mode']"]
+          - _workload_entry.root_cause
+          - _workload_entry.object == _deployment
         fail_msg: Injection record is missing or incorrect.
         success_msg: Injection record found.
       vars:
@@ -74,9 +72,14 @@
           kind: Deployment
           name: test-workload
           namespace: strict-mtls-test
+        _directory: /tmp/molecule-inject-strict-mutual-tls-istio-service-mesh-enforcement/0-strict-mutual-tls-istio-service-mesh-enforcement
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
         _peer_authentication:
           apiVersion: security.istio.io/v1
           kind: PeerAuthentication
           name: application
           namespace: strict-mtls-test
-        _record: "{{ faults_injection_configmap.resources[0].data['record.yaml'] | ansible.builtin.from_yaml }}"
+        _peer_authentication_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"
+        _workload_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"

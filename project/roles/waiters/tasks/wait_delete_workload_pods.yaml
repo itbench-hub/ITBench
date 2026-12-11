@@ -1,26 +1,68 @@
 ---
-- name: Include waiter argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_waiter_arguments.yaml
+- name: Retrieve {{ waiter_task.workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ waiter_task.workload.apiVersion }}"
+    kind: "{{ waiter_task.workload.kind }}"
+    name: "{{ waiter_task.workload.name }}"
+    namespace: "{{ waiter_task.workload.namespace }}"
+  register: waiters_target_workload
 
 - name: Scale workload to 0 replicas
   kubernetes.core.k8s_scale:
-    api_version: "{{ waiters_kubernetes_object.apiVersion }}"
-    kind: "{{ waiters_kubernetes_object.kind }}"
-    name: "{{ waiters_kubernetes_object.metadata.name }}"
-    namespace: "{{ waiters_kubernetes_object.metadata.namespace }}"
+    api_version: "{{ waiters_target_workload.resources[0].apiVersion }}"
+    kind: "{{ waiters_target_workload.resources[0].kind }}"
+    name: "{{ waiters_target_workload.resources[0].metadata.name }}"
+    namespace: "{{ waiters_target_workload.resources[0].metadata.namespace }}"
     replicas: 0
     wait: true
     wait_timeout: 120
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [waiters_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.replicas"
+      root_cause: false
+      object:
+        apiVersion: "{{ waiters_target_workload.resources[0].apiVersion }}"
+        kind: "{{ waiters_target_workload.resources[0].kind }}"
+        name: "{{ waiters_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ waiters_target_workload.resources[0].metadata.namespace }}"
 
 # NOTE: Since the workload may not be in a working state, the
 #       following action does not wait for a success.
 
 - name: Scale workload to original replica count
   kubernetes.core.k8s_scale:
-    api_version: "{{ waiters_kubernetes_object.apiVersion }}"
-    kind: "{{ waiters_kubernetes_object.kind }}"
-    name: "{{ waiters_kubernetes_object.metadata.name }}"
-    namespace: "{{ waiters_kubernetes_object.metadata.namespace }}"
-    replicas: "{{ waiters_kubernetes_object.spec.replicas }}"
+    api_version: "{{ waiters_target_workload.resources[0].apiVersion }}"
+    kind: "{{ waiters_target_workload.resources[0].kind }}"
+    name: "{{ waiters_target_workload.resources[0].metadata.name }}"
+    namespace: "{{ waiters_target_workload.resources[0].metadata.namespace }}"
+    replicas: "{{ waiters_target_workload.resources[0].spec.replicas }}"
     wait: false
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [waiters_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.replicas"
+      root_cause: false
+      object:
+        apiVersion: "{{ waiters_target_workload.resources[0].apiVersion }}"
+        kind: "{{ waiters_target_workload.resources[0].kind }}"
+        name: "{{ waiters_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ waiters_target_workload.resources[0].metadata.namespace }}"

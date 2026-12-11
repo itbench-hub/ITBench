@@ -7,17 +7,7 @@
     namespace: "{{ _gateway.namespace }}"
   register: faults_target_gateway
   vars:
-    _gateway: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
-
-- name: Record pre-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
-  vars:
-    faults_record_targets:
-      - apiVersion: "{{ faults_target_gateway.resources[0].apiVersion }}"
-        kind: "{{ faults_target_gateway.resources[0].kind }}"
-        name: "{{ faults_target_gateway.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_gateway.resources[0].metadata.namespace }}"
+    _gateway: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Create authorization policy for gateway
   kubernetes.core.k8s:
@@ -55,12 +45,18 @@
         ansible.builtin.combine({"app.kubernetes.io/name": faults_target_gateway.resources[0].metadata.name ~ "-policy"})
       }}
 
-- name: Record post-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
   vars:
-    faults_record_objects:
-      - action: created
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: true
+      object:
         apiVersion: "{{ faults_target_authorization_policy.result.apiVersion }}"
         kind: "{{ faults_target_authorization_policy.result.kind }}"
         name: "{{ faults_target_authorization_policy.result.metadata.name }}"

@@ -8,12 +8,13 @@ argument_specs:
       - Each injection task runs `tasks/inject_<id>.yaml`, with dashes in the `id` replaced by underscores.
       - Removal reverses only what a fault changed outside the application namespaces; the rest is deleted with the namespace.
       - >-
-        A fault task that writes an injection record stores it in a ConfigMap named
-        `injection-<faults_injection_group>-<position in faults_injection_tasks>-<id>` in `faults_namespace_records`.
-        `export records` deletes the records once they are exported.
+        Every injection writes its record as files into a temporary directory on the machine that runs the playbook:
+        `<position in faults_injection_tasks>-<id>/` holds `metadata.json`, `0-status.json`, `1-status.json` and one
+        `<n>-entry.json` per change, and `summary.json` sits next to them. The contents are copied into
+        `faults_localhost_storage.path` at the end, also when an injection failed.
     options:
       faults_injection_group:
-        description: Position of the fault group in the scenario. Passed by `itbench inject faults`, and used in the name of the injection records.
+        description: Position of the fault group in the scenario. Passed by `itbench inject faults`, and written to the injection records.
         required: true
         type: int
       faults_injection_tasks:
@@ -54,3 +55,12 @@ argument_specs:
             type: list
         required: true
         type: list
+      faults_localhost_storage:
+        description: Where to keep the injection record. Without `path`, the record is dropped.
+        options:
+          path:
+            description: Existing directory on the machine that runs the playbook that receives the injection record.
+            required: false
+            type: str
+        required: false
+        type: dict

@@ -7,17 +7,7 @@
     namespace: "{{ _workload.namespace }}"
   register: faults_target_workload
   vars:
-    _workload: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
-
-- name: Record pre-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
-  vars:
-    faults_record_targets:
-      - apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Create ConfigMap
   kubernetes.core.k8s:
@@ -62,6 +52,23 @@
               main()
     state: present
   register: faults_target_config_map
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_config_map.result.apiVersion }}"
+        kind: "{{ faults_target_config_map.result.kind }}"
+        name: "{{ faults_target_config_map.result.metadata.name }}"
+        namespace: "{{ faults_target_config_map.result.metadata.namespace }}"
 
 - name: Update workload init containers
   kubernetes.core.k8s:
@@ -109,17 +116,22 @@
                 name: scripts
     state: patched
 
-- name: Record post-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
   vars:
-    faults_record_objects:
-      - action: created
-        apiVersion: "{{ faults_target_config_map.result.apiVersion }}"
-        kind: "{{ faults_target_config_map.result.kind }}"
-        name: "{{ faults_target_config_map.result.metadata.name }}"
-        namespace: "{{ faults_target_config_map.result.metadata.namespace }}"
-      - action: modified
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.template.spec.initContainers[?(@.name=='worker')]"
+          - "$.spec.template.spec.volumes[?(@.name=='config')]"
+          - "$.spec.template.spec.volumes[?(@.name=='scripts')]"
+      root_cause: false
+      object:
         apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
         kind: "{{ faults_target_workload.resources[0].kind }}"
         name: "{{ faults_target_workload.resources[0].metadata.name }}"

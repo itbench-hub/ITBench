@@ -20,6 +20,10 @@ itbench_randomizer_seeds:
       ansible.builtin.default("itbench", true)
     }}
 
+itbench_storage:
+  localhost:
+    directory: "{{ lookup('ansible.builtin.env', 'ITBENCH_LOCALHOST_DIRECTORY', default=undef()) }}"
+
 itbench_argo_workflows:
   namespace: itbench-argo-worklows
   service_account: itbench-argo-workflows
@@ -109,10 +113,6 @@ itbench_data_recorders:
     name: itbench-clickhouse-recorder
     namespace: "{{ itbench_namespaces.observability }}"
     persistent_volume_claim: itbench-clickhouse-records
-  injections:
-    name: itbench-injections-recorder
-    namespace: "{{ itbench_namespaces.observability }}"
-    persistent_volume_claim: itbench-injections
   prometheus:
     name: itbench-prometheus-recorder
     namespace: "{{ itbench_namespaces.observability }}"

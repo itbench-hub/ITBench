@@ -6,16 +6,7 @@
     name: "{{ _namespace.name }}"
   register: faults_target_namespace
   vars:
-    _namespace: "{{ (fault_args.targets | ansible.builtin.first).kubernetes }}"
-
-- name: Record pre-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
-  vars:
-    faults_record_targets:
-      - apiVersion: "{{ faults_target_namespace.resources[0].apiVersion }}"
-        kind: "{{ faults_target_namespace.resources[0].kind }}"
-        name: "{{ faults_target_namespace.resources[0].metadata.name }}"
+    _namespace: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Update namespace labels
   kubernetes.core.k8s:
@@ -28,12 +19,20 @@
         name: "{{ faults_target_namespace.resources[0].metadata.name }}"
     state: patched
 
-- name: Record post-injection information
-  ansible.builtin.include_tasks:
-    file: record_injection.yaml
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
   vars:
-    faults_record_objects:
-      - action: modified
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.metadata.labels['istio.io/dataplane-mode']"
+      root_cause: true
+      object:
         apiVersion: "{{ faults_target_namespace.resources[0].apiVersion }}"
         kind: "{{ faults_target_namespace.resources[0].kind }}"
         name: "{{ faults_target_namespace.resources[0].metadata.name }}"
