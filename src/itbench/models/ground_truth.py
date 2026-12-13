@@ -3,6 +3,10 @@
 A ground truth is derived per run, offline, from the injection records and the recorded Kubernetes topology.
 It holds one entry per injection. It is evaluator-side data: it contains the derived solutions, so it is not
 committed to the library.
+
+Every ``path`` is a JSONPath that starts with ``$``. A list item that has a ``name`` is addressed by it,
+``$.spec.template.spec.containers[?(@.name=='checkout')].image``, and any other list item by its index. A key that is
+not a plain identifier uses the bracket form, ``$.metadata.annotations['deployment.kubernetes.io/revision']``.
 """
 
 from datetime import datetime
@@ -12,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from itbench.models.fault import FaultSignals
 from itbench.models.kubernetes import KubernetesObject
+from itbench.models.scenario import ScenarioDomain
 
 
 class GroundTruthObjectAction(StrEnum):
@@ -31,12 +36,19 @@ class GroundTruthChangeOperation(StrEnum):
 
 
 class GroundTruthSolutionAction(StrEnum):
-    """What fixes a faulted object."""
+    """What one step of a solution does to an object."""
 
     Delete = "delete"
     Recreate = "recreate"
     Restore = "restore"
     Update = "update"
+
+
+class GroundTruthSolutionStrategy(StrEnum):
+    """How a solution was derived."""
+
+    Restore = "restore"
+    Static = "static"
 
 
 class GroundTruthSolutionRating(StrEnum):
@@ -52,7 +64,7 @@ class GroundTruthField(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     path: str = Field(
-        description="JSON key path of the field, e.g. spec.template.spec.containers[0].name.",
+        description="JSONPath of the field, e.g. $.spec.template.spec.containers[?(@.name=='server')].name.",
     )
     value: JsonValue = Field(
         description="Value the field is expected to hold, e.g. server.",
@@ -60,7 +72,7 @@ class GroundTruthField(BaseModel):
 
 
 class GroundTruthChange(BaseModel):
-    """The difference of one field of a faulted object over the fault window.
+    """The difference of one field of an object over the fault window.
 
     For a Secret, the values of ``data`` are the salted digests the topology recorder stores, never the secret values.
     """
@@ -68,7 +80,7 @@ class GroundTruthChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     path: str = Field(
-        description="JSON key path of the field, e.g. spec.replicas. Empty when the whole object was deleted.",
+        description="JSONPath of the field, e.g. $.spec.replicas. $ when the whole object was deleted.",
     )
     operation: GroundTruthChangeOperation = Field(
         description="Whether the field was added, changed or removed.",
@@ -83,27 +95,24 @@ class GroundTruthChange(BaseModel):
     )
 
 
-class GroundTruthSolution(BaseModel):
-    """What fixes a faulted object, derived from its changes."""
+class GroundTruthSolutionStep(BaseModel):
+    """One step of a solution: what to do to one object."""
 
     model_config = ConfigDict(extra="forbid")
 
     action: GroundTruthSolutionAction = Field(
         description=(
-            "delete: remove the object the injection created. "
+            "delete: remove the object. "
             "recreate: create the deleted object again from `manifest`. "
-            "restore: set `fields` back to their values before the injection. "
+            "restore: set `fields` back to their values before the injection and remove the paths in `unset`. "
             "update: change the object so it no longer causes the fault, without a before-state to restore."
         ),
     )
     description: str = Field(
-        description="Human-readable statement of the fix.",
+        description="Human-readable statement of the step.",
     )
-    rating: GroundTruthSolutionRating = Field(
-        description=(
-            "preferred: what an operator would do first. "
-            "nonpreferred: accepted, but not what an operator would do first, such as deleting a created object."
-        ),
+    object: KubernetesObject = Field(
+        description="Object the step acts on.",
     )
     fields: list[GroundTruthField] = Field(
         default_factory=list,
@@ -112,13 +121,43 @@ class GroundTruthSolution(BaseModel):
             "For a Secret, `data` values are the recorded digests, never the secret values."
         ),
     )
-    unset: list[str] = Field(
-        default_factory=list,
-        description="Paths to remove, because the injection added them. Used by the restore action.",
-    )
     manifest: JsonValue = Field(
         default=None,
         description="Last recorded state of the deleted object. Used by the recreate action.",
+    )
+    unset: list[str] = Field(
+        default_factory=list,
+        description="JSONPaths to remove, because the injection added them. Used by the restore action.",
+    )
+
+
+class GroundTruthSolution(BaseModel):
+    """One way to fix an injection. Several solutions of an injection are alternatives."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    domains: list[ScenarioDomain] = Field(
+        default_factory=list,
+        description="Domains the solution is accepted in. Empty means any domain.",
+        json_schema_extra={"uniqueItems": True},
+    )
+    id: str = Field(
+        description="Identifier of the solution within the injection.",
+    )
+    rating: GroundTruthSolutionRating = Field(
+        description=(
+            "preferred: what an operator would do first. "
+            "nonpreferred: accepted, but not what an operator would do first, such as deleting a created object."
+        ),
+    )
+    steps: list[GroundTruthSolutionStep] = Field(
+        description="Steps in the order they are done. A solution is complete when all of them are done.",
+    )
+    strategy: GroundTruthSolutionStrategy = Field(
+        description=(
+            "restore: the solution undoes the injected changes of the objects that cause the fault. "
+            "static: the solution is evaluator-side data, for a fault whose state lives outside Kubernetes objects."
+        ),
     )
 
 
@@ -130,11 +169,31 @@ class GroundTruthFaultedKubernetesObject(KubernetesObject):
     )
     changes: list[GroundTruthChange] = Field(
         default_factory=list,
-        description="Field-level differences over the fault window. Empty when the topology holds no rows to compare.",
+        description=(
+            "Injected changes: the field-level differences over the fault window that the recorded `paths` name. "
+            "Empty when the topology holds no rows to compare, or when the injection undid itself."
+        ),
     )
-    solutions: list[GroundTruthSolution] = Field(
+    observed_changes: list[GroundTruthChange] = Field(
         default_factory=list,
-        description="Derived fixes, each rated. Empty when the topology rows do not allow deriving one.",
+        description=(
+            "Differences over the fault window that the recorded `paths` do not name, such as `status` and the "
+            "defaults a controller sets."
+        ),
+    )
+    paths: list[str] = Field(
+        default_factory=list,
+        description="JSONPaths the injection record names for the object, in the order they were written.",
+    )
+    root_cause: bool = Field(
+        description="Whether the object is part of the root cause. False for an object the injection only touched.",
+    )
+    unmatched_paths: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Recorded `paths` that no difference over the fault window matches, because the injection undid itself "
+            "or the path drifted from the task that wrote it."
+        ),
     )
 
 
@@ -151,7 +210,7 @@ class GroundTruthEntityGroup(BaseModel):
 
 
 class GroundTruthFaultedEntityGroup(BaseModel):
-    """Entities the injection acted on, with the changes and the derived solution of each."""
+    """Entities the injection acted on, with the changes of each."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -214,6 +273,13 @@ class GroundTruthEntities(BaseModel):
         default_factory=GroundTruthUnchangedEntityGroup,
         description="Entities that must stay unchanged.",
     )
+    waited: GroundTruthEntityGroup = Field(
+        default_factory=GroundTruthEntityGroup,
+        description=(
+            "Objects the waiters of the fault group acted on, such as a workload that is scaled down and up again. "
+            "Neither a fix nor a violation, so they are not listed under `unchanged`."
+        ),
+    )
 
 
 class GroundTruthFault(BaseModel):
@@ -237,9 +303,9 @@ class GroundTruthInjection(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    ended_at: datetime | None = Field(
+    ended: datetime | None = Field(
         default=None,
-        description="Time of the last update of the injection record. Null for an unfinished injection.",
+        description="Time the injection ended. Null when the injection has no end status, because it was stopped.",
     )
     entities: GroundTruthEntities = Field(
         default_factory=GroundTruthEntities,
@@ -249,14 +315,18 @@ class GroundTruthInjection(BaseModel):
         description="Fault the injection applied.",
     )
     finished: bool = Field(
-        description="False when the injection record has no objects, meaning the injection did not finish.",
+        description="False when the injection did not complete, so its record may be missing entries.",
     )
     signals: FaultSignals = Field(
         default_factory=FaultSignals,
         description="Signals expected while the fault is active, collected from the fault.",
     )
-    started_at: datetime = Field(
-        description="Time the injection record was created.",
+    solutions: list[GroundTruthSolution] = Field(
+        default_factory=list,
+        description="Alternative ways to fix the injection. Empty when the records do not allow deriving one.",
+    )
+    started: datetime = Field(
+        description="Time the injection started.",
     )
 
 
@@ -275,7 +345,7 @@ class GroundTruthSource(BaseModel):
 
 
 class GroundTruth(BaseModel):
-    """Ground truth of one benchmark run, derived from its exported injection records and topology."""
+    """Ground truth of one benchmark run, derived from its injection records and exported topology."""
 
     model_config = ConfigDict(extra="forbid")
 

@@ -1,6 +1,5 @@
 """CLI command to derive the ground truth of a benchmark run from exported records."""
 
-from datetime import timedelta
 from pathlib import Path
 
 import click
@@ -16,8 +15,9 @@ DEFAULT_OUTPUT_NAME = "ground-truth.yaml"
 @click.command(
     name="ground-truth",
     help=(
-        "Derive the ground truth of a run from the injection records and Kubernetes topology that "
-        "`itbench export records` wrote to a local directory. Reads files only and never contacts a cluster."
+        "Derive the ground truth of a run from the injection records `itbench inject faults` wrote and the "
+        "Kubernetes topology `itbench export records` wrote, both to the local storage directory. "
+        "Reads files only and never contacts a cluster."
     ),
 )
 @click.option(
@@ -25,22 +25,14 @@ DEFAULT_OUTPUT_NAME = "ground-truth.yaml"
     "records_path",
     required=True,
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="Export root, the directory `itbench export records` wrote to.",
+    help="Local storage directory that holds the `<group>-fault` directories and the exported records.",
 )
 @click.option(
     "--output",
     "output_path",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
-    help=f"File to write. Defaults to {DEFAULT_OUTPUT_NAME} in the export root.",
-)
-@click.option(
-    "--buffer",
-    "buffer_seconds",
-    type=click.FloatRange(min=0),
-    default=30,
-    show_default=True,
-    help="Seconds added to the last update of an injection record to find the end of its fault window.",
+    help=f"File to write. Defaults to {DEFAULT_OUTPUT_NAME} in the local storage directory.",
 )
 @click.option(
     "--format",
@@ -50,12 +42,10 @@ DEFAULT_OUTPUT_NAME = "ground-truth.yaml"
     show_default=True,
     help="Format of the file.",
 )
-def generate_ground_truth_command(
-    records_path: Path, output_path: Path | None, buffer_seconds: float, output_format: str
-) -> None:
-    """Write one ground truth file for the run exported under --records."""
+def generate_ground_truth_command(records_path: Path, output_path: Path | None, output_format: str) -> None:
+    """Write one ground truth file for the run recorded under --records."""
     try:
-        ground_truth = derive_ground_truth(records_path, timedelta(seconds=buffer_seconds))
+        ground_truth = derive_ground_truth(records_path)
     except GroundTruthError as exc:
         fail(f"[red]{escape(str(exc))}[/red]")
 
@@ -70,4 +60,7 @@ def generate_ground_truth_command(
     message = f"Generated ground truth for {count} injection(s) → {escape(str(target))}"
     console.print(f"[green]{message}[/green]", soft_wrap=True)
     if unfinished:
-        console.print(f"[yellow]{unfinished} injection(s) did not finish and have no entities.[/yellow]")
+        console.print(
+            f"[yellow]{unfinished} injection(s) did not complete and have no entities or solutions. "
+            "Their changes may be missing from the record.[/yellow]"
+        )

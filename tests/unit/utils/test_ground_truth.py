@@ -1,24 +1,23 @@
-"""Tests for deriving the ground truth of a run from exported injection records and topology rows."""
+"""Tests for deriving the ground truth of a run from injection record directories and topology rows."""
 
 import csv
 import gzip
 import json
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from itbench.models.ground_truth import (
     GroundTruthChangeOperation,
     GroundTruthObjectAction,
     GroundTruthSolutionAction,
     GroundTruthSolutionRating,
+    GroundTruthSolutionStrategy,
 )
 from itbench.utils.ground_truth import (
-    RECORDS_DIRECTORY,
     SNAPSHOTS_DIRECTORY,
     TOPOLOGY_FILE,
     GroundTruthError,
@@ -29,10 +28,15 @@ from itbench.utils.ground_truth import (
 )
 
 SNAPSHOT = "2026-12-09T15-46-17.000000"
-BUFFER = timedelta(seconds=30)
 
-# The record of the fixtures was created at 15:36:18Z and last updated at 15:36:21Z, so with BUFFER the window ends
-# at 15:36:51. Row times are written the way the recorder writes them: Go's %v form of a time.Time.
+# Every injection of the fixtures starts at 15:36:18, ends at 15:36:21 and writes its entries at 15:36:20.5. The group
+# ends at 15:36:40, after the post-injection waiters. Row times are written the way the recorder writes them: Go's %v
+# form of a time.Time.
+STARTED = "2026-12-09T15:36:18.000000Z"
+ENDED = "2026-12-09T15:36:21.000000Z"
+COMPLETED = "2026-12-09T15:36:20.500000Z"
+GROUP_ENDED = "2026-12-09T15:36:40.000000Z"
+
 BEFORE = "2026-12-09 15:15:47.53 +0000 UTC"
 AFTER = "2026-12-09 15:36:21.2 +0000 UTC"
 
@@ -58,30 +62,90 @@ _COLUMNS = [
 DIGEST_A = "a" * 128
 DIGEST_B = "b" * 128
 
+REPLICAS = "$.spec.replicas"
+CHECKOUT_IMAGE = "$.spec.template.spec.containers[?(@.name=='checkout')].image"
 
-def write_record(
+
+def write_json(path: Path, content: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(content), encoding="utf-8")
+
+
+def write_group(root: Path, group: int = 0, *, ended: str = GROUP_ENDED) -> None:
+    write_json(root / f"{group}-fault" / "duration.json", {"started": STARTED, "ended": ended})
+
+
+def ref(kind: str, name: str, *, namespace: str | None = "otel-demo", api_version: str = "apps/v1") -> dict[str, Any]:
+    """A reference to an object, as the scenario and the entries write it."""
+    item: dict[str, Any] = {"apiVersion": api_version, "kind": kind, "name": name}
+    if namespace:
+        item["namespace"] = namespace
+    return item
+
+
+def entry(
+    action: str,
+    kind: str,
+    name: str,
+    *,
+    paths: tuple[str, ...] = (),
+    root_cause: bool = True,
+    namespace: str | None = "otel-demo",
+    api_version: str = "apps/v1",
+) -> dict[str, Any]:
+    """The content of an ``<n>-entry.json`` file."""
+    performed: dict[str, Any] = {"completed": COMPLETED, "type": action}
+    if paths:
+        performed["paths"] = list(paths)
+    return {
+        "action": performed,
+        "object": ref(kind, name, namespace=namespace, api_version=api_version),
+        "root_cause": root_cause,
+    }
+
+
+def write_injection(
     root: Path,
     fault_id: str,
     *,
     group: int = 0,
     index: int = 0,
-    objects: list[dict[str, Any]] | None = None,
-    targets: list[dict[str, Any]] | None = None,
-    extra: dict[str, Any] | None = None,
+    entries: tuple[dict[str, Any], ...] = (),
+    targets: tuple[dict[str, Any], ...] = (),
+    end: str | None = "completed",
 ) -> None:
-    """Write an injection record. Without ``objects`` it is an injection that did not finish."""
-    record: dict[str, Any] = {
-        "createdAt": "2026-12-09T15:36:18Z",
-        "fault": {"group": group, "id": fault_id, "index": index},
-        "targets": targets or [],
-    }
-    if objects is not None:
-        record["objects"] = objects
-        record["updatedAt"] = ["2026-12-09T15:36:21Z"]
-    record.update(extra or {})
-    directory = root / RECORDS_DIRECTORY
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"injection-{group}-{index}-{fault_id}.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")
+    """Write ``<group>-fault/<index>-<fault id>/``. With ``end=None`` it has no end status, like a stopped playbook."""
+    directory = root / f"{group}-fault" / f"{index}-{fault_id}"
+    write_json(
+        directory / "metadata.json",
+        {
+            "fault": {"group": group, "id": fault_id, "index": index},
+            "targets": [{"kubernetes": target} for target in targets],
+        },
+    )
+    write_json(directory / "0-status.json", {"status": "started", "timestamp": STARTED})
+    if end:
+        write_json(directory / "1-status.json", {"status": end, "timestamp": ENDED})
+    for number, item in enumerate(entries, start=1):
+        write_json(directory / f"{number}-entry.json", item)
+
+
+def write_waiter(
+    root: Path,
+    waiter_id: str,
+    *,
+    group: int = 0,
+    index: int = 0,
+    phase: str = "pre-injection",
+    entries: tuple[dict[str, Any], ...] = (),
+) -> None:
+    """Write ``<group>-fault/<phase>/<index>-<waiter id>/``."""
+    directory = root / f"{group}-fault" / phase / f"{index}-{waiter_id}"
+    write_json(directory / "metadata.json", {"waiter": {"id": waiter_id, "index": index, "phase": phase}})
+    write_json(directory / "0-status.json", {"status": "started", "timestamp": STARTED})
+    write_json(directory / "1-status.json", {"status": "completed", "timestamp": ENDED})
+    for number, item in enumerate(entries, start=1):
+        write_json(directory / f"{number}-entry.json", item)
 
 
 def write_topology(root: Path, rows: list[tuple[str, str, dict[str, Any]]], snapshot: str = SNAPSHOT) -> None:
@@ -93,23 +157,6 @@ def write_topology(root: Path, rows: list[tuple[str, str, dict[str, Any]]], snap
         writer.writeheader()
         for time, row_type, obj in rows:
             writer.writerow({"Timestamp": time, "Body": json.dumps({"object": obj, "type": row_type})})
-
-
-def ref(
-    kind: str,
-    name: str,
-    *,
-    namespace: str | None = "otel-demo",
-    api_version: str = "apps/v1",
-    action: str | None = None,
-) -> dict[str, Any]:
-    """A reference to an object, as the record lists it. With ``action`` it is an entry of ``objects``."""
-    item: dict[str, Any] = {"apiVersion": api_version, "kind": kind, "name": name}
-    if namespace:
-        item["namespace"] = namespace
-    if action:
-        item["action"] = action
-    return item
 
 
 def workload(
@@ -178,11 +225,12 @@ def pod(name: str, *, namespace: str = "otel-demo", owned: bool = False) -> dict
 
 
 def scale_checkout_to_zero(root: Path) -> None:
-    write_record(
+    write_group(root)
+    write_injection(
         root,
         "scaled-to-zero-kubernetes-workload",
-        objects=[ref("Deployment", "checkout", action="modified")],
-        targets=[ref("Deployment", "checkout")],
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,)),),
+        targets=(ref("Deployment", "checkout"),),
     )
     write_topology(
         root,
@@ -193,38 +241,73 @@ def scale_checkout_to_zero(root: Path) -> None:
     )
 
 
-def test_scaled_workload_has_a_diff_and_a_restore(tmp_path: Path) -> None:
+def test_scaled_workload_has_injected_and_observed_changes_and_a_restore_solution(tmp_path: Path) -> None:
     scale_checkout_to_zero(tmp_path)
 
-    ground_truth = derive_ground_truth(tmp_path, BUFFER)
+    ground_truth = derive_ground_truth(tmp_path)
 
     [injection] = ground_truth.injections
     assert injection.finished is True
-    assert injection.started_at == datetime(2026, 12, 9, 15, 36, 18, tzinfo=UTC)
-    assert injection.ended_at == datetime(2026, 12, 9, 15, 36, 21, tzinfo=UTC)
+    assert injection.started == datetime(2026, 12, 9, 15, 36, 18, tzinfo=UTC)
+    assert injection.ended == datetime(2026, 12, 9, 15, 36, 21, tzinfo=UTC)
     [checkout] = injection.entities.faulted.kubernetes
     assert checkout.action == GroundTruthObjectAction.Modified
+    assert checkout.root_cause is True
+    assert checkout.paths == [REPLICAS]
     # generation, resourceVersion, managedFields, the revision annotation, observedGeneration and condition
-    # times differ between the two rows and must not appear.
+    # times differ between the two rows and must not appear anywhere.
     assert [(c.path, c.operation, c.before, c.after) for c in checkout.changes] == [
-        ("spec.replicas", GroundTruthChangeOperation.Changed, 1, 0),
-        ("status.readyReplicas", GroundTruthChangeOperation.Changed, 1, 0),
-        ("status.replicas", GroundTruthChangeOperation.Changed, 1, 0),
+        (REPLICAS, GroundTruthChangeOperation.Changed, 1, 0),
     ]
-    [solution] = checkout.solutions
-    assert solution.action == GroundTruthSolutionAction.Restore
-    assert solution.rating == GroundTruthSolutionRating.Preferred
-    assert [(f.path, f.value) for f in solution.fields] == [("spec.replicas", 1)]
-    assert solution.unset == []
+    assert [(c.path, c.before, c.after) for c in checkout.observed_changes] == [
+        ("$.status.readyReplicas", 1, 0),
+        ("$.status.replicas", 1, 0),
+    ]
+    assert checkout.unmatched_paths == []
+    [solution] = injection.solutions
+    assert (solution.id, solution.strategy, solution.rating, solution.domains) == (
+        "restore",
+        GroundTruthSolutionStrategy.Restore,
+        GroundTruthSolutionRating.Preferred,
+        [],
+    )
+    [step] = solution.steps
+    assert step.action == GroundTruthSolutionAction.Restore
+    assert (step.object.kind, step.object.name, step.object.namespace) == ("Deployment", "checkout", "otel-demo")
+    assert [(f.path, f.value) for f in step.fields] == [(REPLICAS, 1)]
+    assert step.unset == []
 
 
-def test_rolled_out_image_restores_the_image_and_not_the_status(tmp_path: Path) -> None:
+def test_the_state_before_is_the_latest_row_at_the_start_of_the_injection(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(
+        tmp_path,
+        "scaled-to-zero-kubernetes-workload",
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,)),),
+    )
+    write_topology(
+        tmp_path,
+        [
+            (BEFORE, "ADDED", workload("checkout")),
+            ("2026-12-09 15:30:00 +0000 UTC", "MODIFIED", workload("checkout", replicas=3)),
+            (AFTER, "MODIFIED", workload("checkout", replicas=0)),
+        ],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    [checkout] = injection.entities.faulted.kubernetes
+    assert [(c.before, c.after) for c in checkout.changes] == [(3, 0)]
+
+
+def test_rolled_out_image_restores_the_image_by_name_and_not_the_status(tmp_path: Path) -> None:
     """The shape of scenario 23: the image changes, then the rollout surges `status.replicas` to 2."""
-    write_record(
+    write_group(tmp_path)
+    write_injection(
         tmp_path,
         "unsupported-architecture-kubernetes-workload-container-image",
-        objects=[ref("Deployment", "checkout", action="modified")],
-        targets=[ref("Deployment", "checkout")],
+        entries=(entry("modified", "Deployment", "checkout", paths=(CHECKOUT_IMAGE,)),),
+        targets=(ref("Deployment", "checkout"),),
     )
     write_topology(
         tmp_path,
@@ -250,96 +333,172 @@ def test_rolled_out_image_restores_the_image_and_not_the_status(tmp_path: Path) 
         ],
     )
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
     [checkout] = injection.entities.faulted.kubernetes
     assert [(c.path, c.before, c.after) for c in checkout.changes] == [
-        ("spec.template.spec.containers[0].image", "demo:3.1.0-checkout", "hello-bench-arm64:2.0.0"),
-        ("status.replicas", 1, 2),
+        (CHECKOUT_IMAGE, "demo:3.1.0-checkout", "hello-bench-arm64:2.0.0"),
     ]
-    [solution] = checkout.solutions
-    assert [(f.path, f.value) for f in solution.fields] == [
-        ("spec.template.spec.containers[0].image", "demo:3.1.0-checkout")
-    ]
+    assert [(c.path, c.before, c.after) for c in checkout.observed_changes] == [("$.status.replicas", 1, 2)]
+    [solution] = injection.solutions
+    assert [(f.path, f.value) for f in solution.steps[0].fields] == [(CHECKOUT_IMAGE, "demo:3.1.0-checkout")]
 
 
-def test_created_quota_is_corrected_first_and_deleting_it_is_not_preferred(tmp_path: Path) -> None:
-    write_record(
+def test_an_entry_with_no_paths_counts_the_whole_diff_as_injected(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(
+        tmp_path,
+        "scaled-to-zero-kubernetes-workload",
+        entries=(entry("modified", "Deployment", "checkout"),),
+    )
+    write_topology(
+        tmp_path,
+        [(BEFORE, "ADDED", workload("checkout")), (AFTER, "MODIFIED", workload("checkout", replicas=0, ready=0))],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    [checkout] = injection.entities.faulted.kubernetes
+    assert [c.path for c in checkout.changes] == [REPLICAS, "$.status.readyReplicas", "$.status.replicas"]
+    assert checkout.observed_changes == []
+    assert checkout.unmatched_paths == []
+    # Status follows from the spec, so it is not part of the restore step.
+    assert [f.path for f in injection.solutions[0].steps[0].fields] == [REPLICAS]
+
+
+def test_a_recorded_path_that_matches_no_change_is_listed(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(
+        tmp_path,
+        "scaled-to-zero-kubernetes-workload",
+        entries=(entry("modified", "Deployment", "checkout", paths=("$.spec.template.spec.nodeSelector",)),),
+    )
+    write_topology(
+        tmp_path,
+        [(BEFORE, "ADDED", workload("checkout")), (AFTER, "MODIFIED", workload("checkout", replicas=0))],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    [checkout] = injection.entities.faulted.kubernetes
+    assert checkout.changes == []
+    assert [c.path for c in checkout.observed_changes] == [REPLICAS, "$.status.replicas"]
+    assert checkout.unmatched_paths == ["$.spec.template.spec.nodeSelector"]
+    assert injection.solutions == []
+
+
+def test_a_parent_path_matches_the_changes_below_it(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(
+        tmp_path,
+        "corrupted-kubernetes-secret-credentials",
+        entries=(entry("modified", "Secret", "valkey-credentials", paths=("$.data",), api_version="v1"),),
+    )
+    write_topology(
+        tmp_path,
+        [
+            (BEFORE, "ADDED", secret("valkey-credentials", {"PASSWORD": DIGEST_A})),
+            ("2026-12-09 15:36:20 +0000 UTC", "MODIFIED", secret("valkey-credentials", {"PASSWORD": DIGEST_B})),
+        ],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    [credentials] = injection.entities.faulted.kubernetes
+    assert [(c.path, c.before, c.after) for c in credentials.changes] == [("$.data.PASSWORD", DIGEST_A, DIGEST_B)]
+    assert credentials.unmatched_paths == []
+
+
+def test_an_action_that_undoes_itself_is_listed_with_no_net_change(tmp_path: Path) -> None:
+    """The shape of the quota fault: the Deployment is scaled to 0 and back, and the quota is created."""
+    write_group(tmp_path)
+    write_injection(
         tmp_path,
         "insufficient-kubernetes-resource-quota",
-        objects=[
-            ref("ResourceQuota", "quota", api_version="v1", action="created"),
-            ref("Deployment", "checkout", action="modified"),
-        ],
-        targets=[ref("Deployment", "checkout")],
+        entries=(
+            entry("created", "ResourceQuota", "otel-demo", api_version="v1"),
+            entry("modified", "Deployment", "checkout", paths=(REPLICAS,), root_cause=False),
+            entry("modified", "Deployment", "checkout", paths=(REPLICAS,), root_cause=False),
+        ),
+        targets=(ref("Deployment", "checkout"),),
     )
     write_topology(
         tmp_path,
         [
             (BEFORE, "ADDED", workload("checkout")),
-            (AFTER, "MODIFIED", workload("checkout", ready=0)),
+            ("2026-12-09 15:36:19 +0000 UTC", "MODIFIED", workload("checkout", replicas=0, ready=0)),
+            ("2026-12-09 15:36:20 +0000 UTC", "MODIFIED", workload("checkout", generation=3, ready=0)),
         ],
     )
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
     quota, checkout = injection.entities.faulted.kubernetes
-    assert quota.action == GroundTruthObjectAction.Created
-    assert quota.changes == []
-    assert [(s.action, s.rating) for s in quota.solutions] == [
-        (GroundTruthSolutionAction.Update, GroundTruthSolutionRating.Preferred),
-        (GroundTruthSolutionAction.Delete, GroundTruthSolutionRating.Nonpreferred),
-    ]
-    # A modified target whose only difference is status has nothing to restore.
-    assert [c.path for c in checkout.changes] == ["status.readyReplicas"]
-    assert checkout.solutions == []
-
-
-def test_created_dev_tool_is_deleted_first(tmp_path: Path) -> None:
-    write_record(
-        tmp_path,
-        "priority-kubernetes-workload-priority-preemption",
-        objects=[
-            ref(
-                "PriorityClass",
-                "application-critical",
-                namespace=None,
-                api_version="scheduling.k8s.io/v1",
-                action="created",
-            ),
-            ref("Deployment", "critical-data-collector", action="created"),
-        ],
+    assert (quota.kind, quota.action, quota.root_cause, quota.paths) == (
+        "ResourceQuota",
+        GroundTruthObjectAction.Created,
+        True,
+        [],
     )
-    write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
+    assert (checkout.action, checkout.root_cause, checkout.paths) == (
+        GroundTruthObjectAction.Modified,
+        False,
+        [REPLICAS],
+    )
+    assert checkout.changes == []
+    assert checkout.unmatched_paths == [REPLICAS]
+    assert [c.path for c in checkout.observed_changes] == ["$.status.readyReplicas"]
+    # Only the objects that are the root cause have a step. A created object gets the vague update, not a delete.
+    [solution] = injection.solutions
+    [step] = solution.steps
+    assert (step.action, step.object.kind, step.object.name) == (
+        GroundTruthSolutionAction.Update,
+        "ResourceQuota",
+        "otel-demo",
+    )
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
 
-    priority_class, collector = injection.entities.faulted.kubernetes
-    # The PriorityClasses are not in the table of dev tools, so they get the general rule.
-    assert [(s.action, s.rating) for s in priority_class.solutions] == [
-        (GroundTruthSolutionAction.Update, GroundTruthSolutionRating.Preferred),
-        (GroundTruthSolutionAction.Delete, GroundTruthSolutionRating.Nonpreferred),
-    ]
-    assert [(s.action, s.rating) for s in collector.solutions] == [
-        (GroundTruthSolutionAction.Delete, GroundTruthSolutionRating.Preferred),
-    ]
+def test_an_object_that_is_not_the_root_cause_keeps_its_changes_and_has_no_solution(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(
+        tmp_path,
+        "scaled-to-zero-kubernetes-workload",
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,), root_cause=False),),
+    )
+    write_topology(
+        tmp_path,
+        [(BEFORE, "ADDED", workload("checkout")), (AFTER, "MODIFIED", workload("checkout", replicas=0))],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    [checkout] = injection.entities.faulted.kubernetes
+    assert checkout.root_cause is False
+    assert [c.path for c in checkout.changes] == [REPLICAS]
+    assert injection.solutions == []
 
 
-def test_valkey_fix_is_static_data_on_the_target_and_the_job_has_none(tmp_path: Path) -> None:
-    write_record(
+def test_valkey_fix_is_static_data_on_the_first_target(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(
         tmp_path,
         "valkey-workload-out-of-memory",
-        objects=[ref("Job", "valkey-init", api_version="batch/v1", action="created")],
-        targets=[ref("Service", "valkey-cart", api_version="v1")],
+        entries=(entry("created", "Job", "valkey-init", api_version="batch/v1"),),
+        targets=(ref("Service", "valkey-cart", api_version="v1"),),
     )
     write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
-    job, service = injection.entities.faulted.kubernetes
-    assert (job.kind, job.name, job.solutions) == ("Job", "valkey-init", [])
-    assert (service.kind, service.name, service.action) == ("Service", "valkey-cart", GroundTruthObjectAction.Modified)
-    assert [s.rating for s in service.solutions] == [GroundTruthSolutionRating.Preferred] * 2
+    [job] = injection.entities.faulted.kubernetes
+    assert (job.kind, job.name, job.action) == ("Job", "valkey-init", GroundTruthObjectAction.Created)
+    assert [(s.id, s.strategy, s.rating) for s in injection.solutions] == [
+        ("restart-valkey", GroundTruthSolutionStrategy.Static, GroundTruthSolutionRating.Preferred),
+        ("reset-valkey-settings", GroundTruthSolutionStrategy.Static, GroundTruthSolutionRating.Preferred),
+    ]
+    for solution in injection.solutions:
+        [step] = solution.steps
+        assert (step.object.kind, step.object.name) == ("Service", "valkey-cart")
 
 
 def test_deleted_service_is_recreated_from_its_last_recorded_state(tmp_path: Path) -> None:
@@ -356,22 +515,24 @@ def test_deleted_service_is_recreated_from_its_last_recorded_state(tmp_path: Pat
         "spec": {"ports": [{"port": 8080}], "selector": {"app": "frontend"}},
         "status": {"loadBalancer": {}},
     }
-    write_record(
+    write_group(tmp_path)
+    write_injection(
         tmp_path,
         "deleted-kubernetes-service",
-        objects=[ref("Service", "frontend", api_version="v1", action="deleted")],
-        targets=[ref("Service", "frontend", api_version="v1")],
+        entries=(entry("deleted", "Service", "frontend", api_version="v1"),),
+        targets=(ref("Service", "frontend", api_version="v1"),),
     )
     write_topology(tmp_path, [(BEFORE, "ADDED", service), ("2026-12-09 15:36:20 +0000 UTC", "DELETED", service)])
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
     [frontend] = injection.entities.faulted.kubernetes
     assert frontend.action == GroundTruthObjectAction.Deleted
-    assert [(c.path, c.operation) for c in frontend.changes] == [("", GroundTruthChangeOperation.Removed)]
-    [solution] = frontend.solutions
-    assert solution.action == GroundTruthSolutionAction.Recreate
-    assert solution.manifest == {
+    assert [(c.path, c.operation) for c in frontend.changes] == [("$", GroundTruthChangeOperation.Removed)]
+    [solution] = injection.solutions
+    [step] = solution.steps
+    assert step.action == GroundTruthSolutionAction.Recreate
+    assert step.manifest == {
         "apiVersion": "v1",
         "kind": "Service",
         "metadata": {"name": "frontend", "namespace": "otel-demo"},
@@ -380,18 +541,18 @@ def test_deleted_service_is_recreated_from_its_last_recorded_state(tmp_path: Pat
 
 
 def test_deleted_secret_manifest_keeps_digests_and_hides_everything_else(tmp_path: Path) -> None:
-    write_record(
+    write_group(tmp_path)
+    write_injection(
         tmp_path,
         "deleted-kubernetes-service",
-        objects=[ref("Secret", "credentials", api_version="v1", action="deleted")],
+        entries=(entry("deleted", "Secret", "credentials", api_version="v1"),),
     )
     plaintext = secret("credentials", {"token": "hunter2", "digest": DIGEST_A})
     write_topology(tmp_path, [(BEFORE, "ADDED", plaintext), ("2026-12-09 15:36:20 +0000 UTC", "DELETED", plaintext)])
 
-    ground_truth = derive_ground_truth(tmp_path, BUFFER)
+    ground_truth = derive_ground_truth(tmp_path)
 
-    [credentials] = ground_truth.injections[0].entities.faulted.kubernetes
-    manifest = credentials.solutions[0].manifest
+    manifest = ground_truth.injections[0].solutions[0].steps[0].manifest
     assert isinstance(manifest, dict)
     assert manifest["data"] == {"token": "<redacted>", "digest": DIGEST_A}
     assert "hunter2" not in json.dumps(ground_truth.model_dump(mode="json"))
@@ -400,18 +561,19 @@ def test_deleted_secret_manifest_keeps_digests_and_hides_everything_else(tmp_pat
 @pytest.mark.parametrize(
     ("restored_at", "expected_paths"),
     [
-        pytest.param("2026-12-09 15:36:40 +0000 UTC", [], id="restored-inside-the-window"),
-        pytest.param("2026-12-09 15:45:00 +0000 UTC", ["data.PASSWORD"], id="restored-after-the-window"),
+        pytest.param("2026-12-09 15:36:25 +0000 UTC", [], id="restored-inside-the-window"),
+        pytest.param("2026-12-09 15:45:00 +0000 UTC", ["$.data.PASSWORD"], id="restored-after-the-window"),
     ],
 )
 def test_secret_digest_that_returns_to_its_before_value_means_restored(
     tmp_path: Path, restored_at: str, expected_paths: list[str]
 ) -> None:
-    write_record(
+    write_group(tmp_path)
+    write_injection(
         tmp_path,
         "corrupted-kubernetes-secret-credentials",
-        objects=[ref("Secret", "valkey-credentials", api_version="v1", action="modified")],
-        targets=[ref("Secret", "valkey-credentials", api_version="v1")],
+        entries=(entry("modified", "Secret", "valkey-credentials", paths=("$.data",), api_version="v1"),),
+        targets=(ref("Secret", "valkey-credentials", api_version="v1"),),
     )
     write_topology(
         tmp_path,
@@ -422,18 +584,19 @@ def test_secret_digest_that_returns_to_its_before_value_means_restored(
         ],
     )
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
     [credentials] = injection.entities.faulted.kubernetes
     assert [c.path for c in credentials.changes] == expected_paths
     if expected_paths:
         [change] = credentials.changes
         assert (change.before, change.after) == (DIGEST_A, DIGEST_B)
-        [solution] = credentials.solutions
-        assert [(f.path, f.value) for f in solution.fields] == [("data.PASSWORD", DIGEST_A)]
-        assert "digests" in solution.description
+        [step] = injection.solutions[0].steps
+        assert [(f.path, f.value) for f in step.fields] == [("$.data.PASSWORD", DIGEST_A)]
+        assert "digests" in step.description
     else:
-        assert credentials.solutions == []
+        assert credentials.unmatched_paths == ["$.data"]
+        assert injection.solutions == []
 
 
 def test_secret_values_that_are_not_digests_are_redacted_when_read(tmp_path: Path) -> None:
@@ -451,53 +614,72 @@ def test_secret_values_that_are_not_digests_are_redacted_when_read(tmp_path: Pat
 def test_cluster_scoped_node_is_matched_by_kind_and_name(tmp_path: Path) -> None:
     node = {"apiVersion": "v1", "kind": "Node", "metadata": {"name": "worker-1", "resourceVersion": "1"}, "spec": {}}
     cordoned = {**node, "spec": {"unschedulable": True}, "metadata": {"name": "worker-1", "resourceVersion": "2"}}
+    write_group(tmp_path)
     # This fault id is not in the catalog, so the signals are empty.
-    write_record(
+    write_injection(
         tmp_path,
         "node-fault-not-in-the-catalog",
-        objects=[ref("Node", "worker-1", namespace=None, api_version="v1", action="modified")],
-        targets=[ref("Node", "worker-1", namespace=None, api_version="v1")],
+        entries=(
+            entry("modified", "Node", "worker-1", paths=("$.spec.unschedulable",), namespace=None, api_version="v1"),
+        ),
     )
     write_topology(tmp_path, [(BEFORE, "ADDED", node), (AFTER, "MODIFIED", cordoned)])
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
     [worker] = injection.entities.faulted.kubernetes
     assert worker.namespace is None
     assert [(c.path, c.operation, c.after) for c in worker.changes] == [
-        ("spec.unschedulable", GroundTruthChangeOperation.Added, True)
+        ("$.spec.unschedulable", GroundTruthChangeOperation.Added, True)
     ]
-    [solution] = worker.solutions
-    assert (solution.fields, solution.unset) == ([], ["spec.unschedulable"])
+    [step] = injection.solutions[0].steps
+    assert (step.fields, step.unset) == ([], ["$.spec.unschedulable"])
     assert injection.entities.unchanged.kubernetes == []
     assert injection.signals.prometheus.alerts == []
 
 
-def test_unfinished_record_is_reported_and_does_not_fail_the_run(tmp_path: Path) -> None:
-    write_record(tmp_path, "scaled-to-zero-kubernetes-workload")
-    write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
-
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
-
-    assert injection.finished is False
-    assert injection.ended_at is None
-    assert injection.started_at == datetime(2026, 12, 9, 15, 36, 18, tzinfo=UTC)
-    assert injection.entities.faulted.kubernetes == []
-    assert injection.entities.unchanged.kubernetes == []
-
-
-def test_faulted_object_missing_from_the_topology_has_no_changes_or_solutions(tmp_path: Path) -> None:
-    write_record(
+@pytest.mark.parametrize(
+    ("end", "ended"),
+    [
+        pytest.param(None, None, id="no-end-status"),
+        pytest.param("failed", datetime(2026, 12, 9, 15, 36, 21, tzinfo=UTC), id="failed"),
+    ],
+)
+def test_an_injection_that_did_not_complete_is_reported_and_does_not_fail_the_run(
+    tmp_path: Path, end: str | None, ended: datetime | None
+) -> None:
+    write_group(tmp_path)
+    write_injection(
         tmp_path,
         "scaled-to-zero-kubernetes-workload",
-        objects=[ref("Deployment", "ghost", action="modified")],
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,)),),
+        end=end,
     )
     write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    assert injection.finished is False
+    assert injection.ended == ended
+    assert injection.started == datetime(2026, 12, 9, 15, 36, 18, tzinfo=UTC)
+    assert injection.entities.faulted.kubernetes == []
+    assert injection.entities.unchanged.kubernetes == []
+    assert injection.solutions == []
+
+
+def test_faulted_object_missing_from_the_topology_has_no_changes_or_solutions(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(
+        tmp_path,
+        "scaled-to-zero-kubernetes-workload",
+        entries=(entry("modified", "Deployment", "ghost", paths=(REPLICAS,)),),
+    )
+    write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
+
+    [injection] = derive_ground_truth(tmp_path).injections
 
     [ghost] = injection.entities.faulted.kubernetes
-    assert (ghost.changes, ghost.solutions) == ([], [])
+    assert (ghost.changes, ghost.unmatched_paths, injection.solutions) == ([], [REPLICAS], [])
 
 
 def test_only_the_last_snapshot_is_read(tmp_path: Path) -> None:
@@ -509,7 +691,7 @@ def test_only_the_last_snapshot_is_read(tmp_path: Path) -> None:
         snapshot="2026-12-09T15-31-17.000000",
     )
 
-    ground_truth = derive_ground_truth(tmp_path, BUFFER)
+    ground_truth = derive_ground_truth(tmp_path)
 
     assert ground_truth.source.snapshot == SNAPSHOT
     assert ground_truth.source.newest_row_at == datetime(2026, 12, 9, 15, 36, 21, 200000, tzinfo=UTC)
@@ -520,46 +702,32 @@ def test_only_the_last_snapshot_is_read(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("row_time", "has_changes"),
     [
-        pytest.param("2026-12-09 15:36:51 +0000 UTC", True, id="at-the-end-of-the-window"),
-        pytest.param("2026-12-09 15:36:51.001 +0000 UTC", False, id="a-millisecond-after-the-window"),
+        pytest.param("2026-12-09 15:36:40 +0000 UTC", True, id="at-the-end-of-the-group"),
+        pytest.param("2026-12-09 15:36:40.001 +0000 UTC", False, id="a-millisecond-after-the-group"),
     ],
 )
-def test_the_window_ends_at_the_last_update_plus_the_buffer(tmp_path: Path, row_time: str, has_changes: bool) -> None:
-    write_record(
+def test_the_state_after_is_the_latest_row_at_the_end_of_the_group(
+    tmp_path: Path, row_time: str, has_changes: bool
+) -> None:
+    write_group(tmp_path)
+    write_injection(
         tmp_path,
         "scaled-to-zero-kubernetes-workload",
-        objects=[ref("Deployment", "checkout", action="modified")],
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,)),),
     )
     write_topology(
         tmp_path,
-        [
-            (BEFORE, "ADDED", workload("checkout")),
-            (row_time, "MODIFIED", workload("checkout", replicas=0)),
-        ],
+        [(BEFORE, "ADDED", workload("checkout")), (row_time, "MODIFIED", workload("checkout", replicas=0))],
     )
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
     [checkout] = injection.entities.faulted.kubernetes
     assert bool(checkout.changes) is has_changes
 
 
-def test_a_zero_buffer_ends_the_window_at_the_last_update(tmp_path: Path) -> None:
-    scale_checkout_to_zero(tmp_path)
-
-    [injection] = derive_ground_truth(tmp_path, timedelta(0)).injections
-
-    [checkout] = injection.entities.faulted.kubernetes
-    assert checkout.changes == []
-
-
 def test_unnamed_objects_are_unchanged_or_report_what_changed(tmp_path: Path) -> None:
-    write_record(
-        tmp_path,
-        "scaled-to-zero-kubernetes-workload",
-        objects=[ref("Deployment", "checkout", action="modified")],
-        targets=[ref("Deployment", "checkout")],
-    )
+    scale_checkout_to_zero(tmp_path)
     write_topology(
         tmp_path,
         [
@@ -577,7 +745,7 @@ def test_unnamed_objects_are_unchanged_or_report_what_changed(tmp_path: Path) ->
         ],
     )
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
     observed = {
         obj.name: [(c.path, c.operation, c.before, c.after) for c in obj.changes]
@@ -585,8 +753,8 @@ def test_unnamed_objects_are_unchanged_or_report_what_changed(tmp_path: Path) ->
     }
     assert observed == {
         "cart": [],
-        "old": [("", GroundTruthChangeOperation.Removed, None, None)],
-        "settings": [("data.mode", GroundTruthChangeOperation.Changed, "a", "b")],
+        "old": [("$", GroundTruthChangeOperation.Removed, None, None)],
+        "settings": [("$.data.mode", GroundTruthChangeOperation.Changed, "a", "b")],
         "unchanged": [],
     }
 
@@ -607,7 +775,7 @@ def test_objects_created_in_the_window_with_no_owner_are_deployed(tmp_path: Path
         ],
     )
 
-    [injection] = derive_ground_truth(tmp_path, BUFFER).injections
+    [injection] = derive_ground_truth(tmp_path).injections
 
     assert [(o.kind, o.name, o.namespace, o.api_version) for o in injection.entities.deployed.kubernetes] == [
         ("Pod", "debug", "otel-demo", "v1")
@@ -615,21 +783,63 @@ def test_objects_created_in_the_window_with_no_owner_are_deployed(tmp_path: Path
     assert injection.entities.unchanged.kubernetes == []
 
 
+def test_waiter_objects_are_reported_apart_from_unchanged(tmp_path: Path) -> None:
+    scale_checkout_to_zero(tmp_path)
+    write_waiter(
+        tmp_path,
+        "scale-kubernetes-workload",
+        entries=(
+            entry("modified", "Deployment", "cart", paths=(REPLICAS,), root_cause=False),
+            entry("modified", "Deployment", "cart", paths=(REPLICAS,), root_cause=False),
+        ),
+    )
+    write_waiter(
+        tmp_path,
+        "restart-kubernetes-workload",
+        phase="post-injection",
+        entries=(
+            entry("modified", "Deployment", "email", paths=("$.spec.template.metadata.annotations",), root_cause=False),
+        ),
+    )
+    write_topology(
+        tmp_path,
+        [
+            (BEFORE, "ADDED", workload("checkout")),
+            (AFTER, "MODIFIED", workload("checkout", replicas=0, ready=0)),
+            (BEFORE, "ADDED", workload("cart")),
+            ("2026-12-09 15:36:25 +0000 UTC", "MODIFIED", workload("cart", replicas=0)),
+            (BEFORE, "ADDED", workload("email")),
+            ("2026-12-09 15:36:30 +0000 UTC", "MODIFIED", workload("email", replicas=2)),
+        ],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    assert [(o.kind, o.name) for o in injection.entities.waited.kubernetes] == [
+        ("Deployment", "cart"),
+        ("Deployment", "email"),
+    ]
+    assert injection.entities.unchanged.kubernetes == []
+    assert [o.name for o in injection.entities.faulted.kubernetes] == ["checkout"]
+
+
 def test_several_injections_are_ordered_and_do_not_report_each_others_objects(tmp_path: Path) -> None:
-    # Written out of order on purpose.
-    write_record(tmp_path, "deleted-kubernetes-service", group=1)
-    write_record(
+    # Written out of order on purpose. Group 1 has no end status, like a playbook that was stopped.
+    write_group(tmp_path, 1)
+    write_injection(tmp_path, "deleted-kubernetes-service", group=1, end=None)
+    write_group(tmp_path, 0)
+    write_injection(
         tmp_path,
         "corrupted-kubernetes-secret-credentials",
         index=1,
-        objects=[ref("Secret", "valkey-credentials", api_version="v1", action="modified")],
-        targets=[ref("Secret", "valkey-credentials", api_version="v1")],
+        entries=(entry("modified", "Secret", "valkey-credentials", paths=("$.data",), api_version="v1"),),
+        targets=(ref("Secret", "valkey-credentials", api_version="v1"),),
     )
-    write_record(
+    write_injection(
         tmp_path,
         "scaled-to-zero-kubernetes-workload",
-        objects=[ref("Deployment", "checkout", action="modified")],
-        targets=[ref("Deployment", "checkout")],
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,)),),
+        targets=(ref("Deployment", "checkout"),),
     )
     write_topology(
         tmp_path,
@@ -642,7 +852,7 @@ def test_several_injections_are_ordered_and_do_not_report_each_others_objects(tm
         ],
     )
 
-    ground_truth = derive_ground_truth(tmp_path, BUFFER)
+    ground_truth = derive_ground_truth(tmp_path)
 
     assert [(i.fault.group, i.fault.index, i.finished) for i in ground_truth.injections] == [
         (0, 0, True),
@@ -673,6 +883,11 @@ def test_several_injections_are_ordered_and_do_not_report_each_others_objects(tm
         ),
         pytest.param("2026-12-09 15:36:21.01347", datetime(2026, 12, 9, 15, 36, 21, 13470, tzinfo=UTC), id="no-suffix"),
         pytest.param("2026-12-09T15:36:21Z", datetime(2026, 12, 9, 15, 36, 21, tzinfo=UTC), id="iso-z"),
+        pytest.param(
+            "2026-12-09T15:36:21.123456Z",
+            datetime(2026, 12, 9, 15, 36, 21, 123456, tzinfo=UTC),
+            id="iso-z-microseconds",
+        ),
         pytest.param("2026-12-09T15:36:21+02:00", datetime(2026, 12, 9, 13, 36, 21, tzinfo=UTC), id="iso-offset"),
     ],
 )
@@ -685,48 +900,109 @@ def test_parse_timestamp_rejects_other_text() -> None:
         parse_timestamp("yesterday")
 
 
-def test_diff_quotes_keys_that_contain_dots() -> None:
+def test_diff_uses_the_bracket_form_for_keys_that_are_not_identifiers() -> None:
     changes = diff_objects(
         {"metadata": {"annotations": {}}},
         {"metadata": {"annotations": {"example.com/owner": "team"}}},
     )
 
     assert [(c.path, c.operation) for c in changes] == [
-        ('metadata.annotations["example.com/owner"]', GroundTruthChangeOperation.Added)
+        ("$.metadata.annotations['example.com/owner']", GroundTruthChangeOperation.Added)
     ]
 
 
-def test_diff_reports_lists_of_different_length_as_one_change() -> None:
+def test_diff_addresses_a_list_item_that_has_a_name_by_its_name() -> None:
+    before = {"spec": {"containers": [{"image": "a", "name": "one"}, {"image": "b", "name": "two"}]}}
+    after = {"spec": {"containers": [{"image": "b", "name": "two"}, {"image": "c", "name": "one"}]}}
+
+    changes = diff_objects(before, after)
+
+    assert [(c.path, c.before, c.after) for c in changes] == [("$.spec.containers[?(@.name=='one')].image", "a", "c")]
+
+
+def test_diff_reports_a_list_item_that_was_added_or_removed_by_name() -> None:
+    before = {"spec": {"containers": [{"name": "one"}, {"name": "gone"}]}}
+    after = {"spec": {"containers": [{"name": "one"}, {"name": "new"}]}}
+
+    changes = diff_objects(before, after)
+
+    assert [(c.path, c.operation) for c in changes] == [
+        ("$.spec.containers[?(@.name=='gone')]", GroundTruthChangeOperation.Removed),
+        ("$.spec.containers[?(@.name=='new')]", GroundTruthChangeOperation.Added),
+    ]
+
+
+def test_diff_escapes_a_quote_in_a_name() -> None:
+    changes = diff_objects({"items": [{"name": "it's", "v": 1}]}, {"items": [{"name": "it's", "v": 2}]})
+
+    assert [c.path for c in changes] == ["$.items[?(@.name=='it\\'s')].v"]
+
+
+def test_diff_uses_the_index_for_a_list_without_names() -> None:
+    changes = diff_objects({"spec": {"ports": [{"port": 1}]}}, {"spec": {"ports": [{"port": 2}]}})
+
+    assert [(c.path, c.before, c.after) for c in changes] == [("$.spec.ports[0].port", 1, 2)]
+
+
+def test_diff_reports_lists_without_names_of_different_length_as_one_change() -> None:
     changes = diff_objects({"spec": {"ports": [{"port": 1}]}}, {"spec": {"ports": [{"port": 1}, {"port": 2}]}})
 
-    assert [(c.path, c.before, c.after) for c in changes] == [("spec.ports", [{"port": 1}], [{"port": 1}, {"port": 2}])]
+    assert [(c.path, c.before, c.after) for c in changes] == [
+        ("$.spec.ports", [{"port": 1}], [{"port": 1}, {"port": 2}])
+    ]
 
 
 def test_no_records_fails(tmp_path: Path) -> None:
     with pytest.raises(GroundTruthError, match="No injection records found"):
-        derive_ground_truth(tmp_path, BUFFER)
+        derive_ground_truth(tmp_path)
 
 
-def test_a_record_with_an_unknown_key_fails(tmp_path: Path) -> None:
-    write_record(tmp_path, "scaled-to-zero-kubernetes-workload", objects=[], extra={"surprise": 1})
+def test_a_group_without_a_duration_fails(tmp_path: Path) -> None:
+    write_injection(tmp_path, "scaled-to-zero-kubernetes-workload")
+    write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
+
+    with pytest.raises(GroundTruthError, match=r"has no duration\.json"):
+        derive_ground_truth(tmp_path)
+
+
+def test_an_injection_without_metadata_fails(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(tmp_path, "scaled-to-zero-kubernetes-workload")
+    (tmp_path / "0-fault" / "0-scaled-to-zero-kubernetes-workload" / "metadata.json").unlink()
+    write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
 
     with pytest.raises(GroundTruthError, match="Invalid injection record"):
-        derive_ground_truth(tmp_path, BUFFER)
+        derive_ground_truth(tmp_path)
+
+
+def test_an_entry_with_an_unknown_key_fails(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(
+        tmp_path,
+        "scaled-to-zero-kubernetes-workload",
+        entries=({**entry("modified", "Deployment", "checkout"), "surprise": 1},),
+    )
+    write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
+
+    with pytest.raises(GroundTruthError, match="Invalid injection record"):
+        derive_ground_truth(tmp_path)
 
 
 def test_no_snapshot_fails(tmp_path: Path) -> None:
-    write_record(tmp_path, "scaled-to-zero-kubernetes-workload")
+    write_group(tmp_path)
+    write_injection(tmp_path, "scaled-to-zero-kubernetes-workload")
 
     with pytest.raises(GroundTruthError, match="No topology snapshot found"):
-        derive_ground_truth(tmp_path, BUFFER)
+        derive_ground_truth(tmp_path)
 
 
 def test_last_snapshot_without_the_topology_file_fails(tmp_path: Path) -> None:
-    write_record(tmp_path, "scaled-to-zero-kubernetes-workload")
+    write_group(tmp_path)
+    write_injection(tmp_path, "scaled-to-zero-kubernetes-workload")
     (tmp_path / SNAPSHOTS_DIRECTORY / SNAPSHOT).mkdir(parents=True)
 
     with pytest.raises(GroundTruthError, match="has no k8s_topology_objects"):
-        derive_ground_truth(tmp_path, BUFFER)
+        derive_ground_truth(tmp_path)
 
 
 def test_unreadable_row_fails_with_its_line_number(tmp_path: Path) -> None:

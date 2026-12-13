@@ -7,14 +7,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
 import yaml
 
 from click.testing import CliRunner
 
 from itbench.cli.commands.generate.ground_truth import generate_ground_truth_command
 from itbench.models.ground_truth import GroundTruth
-from itbench.utils.ground_truth import RECORDS_DIRECTORY, SNAPSHOTS_DIRECTORY, TOPOLOGY_FILE
+from itbench.utils.ground_truth import SNAPSHOTS_DIRECTORY, TOPOLOGY_FILE
 
 SNAPSHOT = "2026-12-09T15-46-17.000000"
 BEFORE = "2026-12-09 15:15:47.53 +0000 UTC"
@@ -32,18 +31,26 @@ def _deployment(replicas: int) -> dict[str, Any]:
     }
 
 
-def _write_record(root: Path, objects: list[dict[str, Any]] | None, fault_id: str = FAULT_ID) -> None:
-    record: dict[str, Any] = {
-        "createdAt": "2026-12-09T15:36:18Z",
-        "fault": {"group": 0, "id": fault_id, "index": 0},
-        "targets": [CHECKOUT],
-    }
-    if objects is not None:
-        record["objects"] = objects
-        record["updatedAt"] = ["2026-12-09T15:36:21Z"]
-    directory = root / RECORDS_DIRECTORY
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"injection-0-0-{fault_id}.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")
+def _write_json(path: Path, content: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(content), encoding="utf-8")
+
+
+def _write_injection(root: Path, entry: dict[str, Any] | None, fault_id: str = FAULT_ID, *, end: bool = True) -> None:
+    directory = root / "0-fault" / f"0-{fault_id}"
+    _write_json(
+        root / "0-fault" / "duration.json",
+        {"started": "2026-12-09T15:36:18Z", "ended": "2026-12-09T15:36:40Z"},
+    )
+    _write_json(
+        directory / "metadata.json",
+        {"fault": {"group": 0, "id": fault_id, "index": 0}, "targets": [{"kubernetes": CHECKOUT}]},
+    )
+    _write_json(directory / "0-status.json", {"status": "started", "timestamp": "2026-12-09T15:36:18Z"})
+    if end:
+        _write_json(directory / "1-status.json", {"status": "completed", "timestamp": "2026-12-09T15:36:21Z"})
+    if entry:
+        _write_json(directory / "1-entry.json", entry)
 
 
 def _write_topology(root: Path, rows: list[tuple[str, str, dict[str, Any]]]) -> None:
@@ -56,8 +63,16 @@ def _write_topology(root: Path, rows: list[tuple[str, str, dict[str, Any]]]) -> 
             writer.writerow({"Timestamp": time, "Body": json.dumps({"object": obj, "type": row_type})})
 
 
-def _export_scaled_checkout(root: Path, *, finished: bool = True) -> None:
-    _write_record(root, [{**CHECKOUT, "action": "modified"}] if finished else None)
+def _scaled_checkout_entry() -> dict[str, Any]:
+    return {
+        "action": {"completed": "2026-12-09T15:36:20Z", "paths": ["$.spec.replicas"], "type": "modified"},
+        "object": CHECKOUT,
+        "root_cause": True,
+    }
+
+
+def _export_scaled_checkout(root: Path, *, end: bool = True) -> None:
+    _write_injection(root, _scaled_checkout_entry(), end=end)
     _write_topology(root, [(BEFORE, "ADDED", _deployment(1)), (AFTER, "MODIFIED", _deployment(0))])
 
 
@@ -65,7 +80,7 @@ def _load(path: Path) -> GroundTruth:
     return GroundTruth.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
-def test_writes_one_ground_truth_file_into_the_export_root(tmp_path: Path) -> None:
+def test_writes_one_ground_truth_file_into_the_local_storage_directory(tmp_path: Path) -> None:
     _export_scaled_checkout(tmp_path)
 
     result = CliRunner().invoke(generate_ground_truth_command, ["--records", str(tmp_path)])
@@ -76,24 +91,17 @@ def test_writes_one_ground_truth_file_into_the_export_root(tmp_path: Path) -> No
     assert ground_truth.source.snapshot == SNAPSHOT
     [injection] = ground_truth.injections
     [checkout] = injection.entities.faulted.kubernetes
-    assert [change.path for change in checkout.changes] == ["spec.replicas"]
+    assert [change.path for change in checkout.changes] == ["$.spec.replicas"]
+    assert [solution.id for solution in injection.solutions] == ["restore"]
 
 
-@pytest.mark.parametrize(
-    ("buffer", "expected_paths"),
-    [
-        pytest.param("0", [], id="window-ends-at-the-last-update"),
-        pytest.param("30", ["spec.replicas"], id="window-reaches-the-row"),
-    ],
-)
-def test_buffer_moves_the_end_of_the_window(tmp_path: Path, buffer: str, expected_paths: list[str]) -> None:
+def test_the_buffer_option_is_gone(tmp_path: Path) -> None:
     _export_scaled_checkout(tmp_path)
 
-    result = CliRunner().invoke(generate_ground_truth_command, ["--records", str(tmp_path), "--buffer", buffer])
+    result = CliRunner().invoke(generate_ground_truth_command, ["--records", str(tmp_path), "--buffer", "30"])
 
-    assert result.exit_code == 0
-    [checkout] = _load(tmp_path / "ground-truth.yaml").injections[0].entities.faulted.kubernetes
-    assert [change.path for change in checkout.changes] == expected_paths
+    assert result.exit_code == 2
+    assert "No such option" in result.output
 
 
 def test_output_and_format_options(tmp_path: Path) -> None:
@@ -110,13 +118,13 @@ def test_output_and_format_options(tmp_path: Path) -> None:
     assert not (tmp_path / "ground-truth.yaml").exists()
 
 
-def test_reports_injections_that_did_not_finish(tmp_path: Path) -> None:
-    _export_scaled_checkout(tmp_path, finished=False)
+def test_reports_injections_that_did_not_complete(tmp_path: Path) -> None:
+    _export_scaled_checkout(tmp_path, end=False)
 
     result = CliRunner().invoke(generate_ground_truth_command, ["--records", str(tmp_path)])
 
     assert result.exit_code == 0
-    assert "1 injection(s) did not finish" in result.output
+    assert "1 injection(s) did not complete" in result.output
     [injection] = _load(tmp_path / "ground-truth.yaml").injections
     assert injection.finished is False
 
@@ -136,9 +144,13 @@ def test_secret_values_are_never_written(tmp_path: Path) -> None:
         "kind": "Secret",
         "metadata": {"name": "credentials", "namespace": "otel-demo"},
     }
-    _write_record(
+    _write_injection(
         tmp_path,
-        [{"action": "deleted", "apiVersion": "v1", "kind": "Secret", "name": "credentials", "namespace": "otel-demo"}],
+        {
+            "action": {"completed": "2026-12-09T15:36:20Z", "type": "deleted"},
+            "object": {"apiVersion": "v1", "kind": "Secret", "name": "credentials", "namespace": "otel-demo"},
+            "root_cause": True,
+        },
         fault_id="deleted-kubernetes-service",
     )
     _write_topology(tmp_path, [(BEFORE, "ADDED", secret), (AFTER, "DELETED", secret)])
