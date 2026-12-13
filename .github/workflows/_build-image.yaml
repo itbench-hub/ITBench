@@ -11,8 +11,8 @@ on:
         description: Image name without tag (e.g. quay.io/it-bench/my-image)
         required: true
         type: string
-      tags:
-        description: Newline-separated list of full image tags
+      version:
+        description: Image version (e.g. 1.0.0). Published as <version>, <version>-<epoch> and latest
         required: true
         type: string
       push:
@@ -114,9 +114,11 @@ jobs:
       - name: Create manifest list and push
         working-directory: ${{ runner.temp }}/digests
         run: |
-          tag_args=$(echo "${{ inputs.tags }}" | grep -v '^[[:space:]]*$' | sed 's/^[[:space:]]*//' | awk '{print "-t "$0}' | tr '\n' ' ')
+          epoch=$(date +%s)
           docker buildx imagetools create \
-            $tag_args \
+            -t ${{ inputs.image }}:${{ inputs.version }} \
+            -t ${{ inputs.image }}:${{ inputs.version }}-${epoch} \
+            -t ${{ inputs.image }}:latest \
             $(printf '${{ inputs.image }}@sha256:%s ' *)
       - name: Inspect image
         run: |
