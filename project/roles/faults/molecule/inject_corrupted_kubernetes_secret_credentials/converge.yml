@@ -3,10 +3,17 @@
   hosts:
     - localhost
   tasks:
+    - name: Create directory for injection record
+      ansible.builtin.file:
+        mode: "0755"
+        path: /tmp/molecule-inject-corrupted-kubernetes-secret-credentials
+        state: directory
+
     - name: Import faults role
       ansible.builtin.import_role:
         name: faults
       vars:
+        faults_injection_group: 0
         faults_injection_tasks:
           - id: corrupted-kubernetes-secret-credentials
             targets:
@@ -15,3 +22,5 @@
                   kind: Secret
                   name: test-secret
                   namespace: corrupted-kubernetes-secret-credentials-test
+        faults_localhost_storage:
+          path: /tmp/molecule-inject-corrupted-kubernetes-secret-credentials

@@ -192,40 +192,6 @@ class FaultStatus(BaseModel):
     )
 
 
-class FaultSolutionStep(BaseModel):
-    """Individual step in a solution procedure."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    command: str | None = Field(
-        default=None,
-        description="CLI command to execute for this step.",
-    )
-    text: str = Field(
-        description="Human-readable description of the troubleshooting step.",
-    )
-
-
-class FaultSolution(BaseModel):
-    """A single recommended solution comprising ordered remediation steps."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    steps: list[FaultSolutionStep] = Field(
-        description="Ordered list of steps to resolve the fault.",
-    )
-
-
-class FaultSolutionTemplates(BaseModel):
-    """Solution templates for addressing the fault."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    templates: list[FaultSolution] = Field(
-        description="One or more recommended solutions for resolving the fault.",
-    )
-
-
 class Fault(BaseModel):
     """A single fault catalog entry."""
 
@@ -251,9 +217,6 @@ class Fault(BaseModel):
     signals: FaultSignals = Field(
         default_factory=FaultSignals,
         description="Signals this fault causes, such as Prometheus alerts or policy report results.",
-    )
-    solution_templates: FaultSolutionTemplates = Field(
-        description="Recommended troubleshooting solutions.",
     )
     status: FaultStatus | None = Field(
         default=None,

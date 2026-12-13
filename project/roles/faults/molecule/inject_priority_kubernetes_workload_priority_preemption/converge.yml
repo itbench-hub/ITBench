@@ -3,10 +3,17 @@
   hosts:
     - localhost
   tasks:
+    - name: Create directory for injection record
+      ansible.builtin.file:
+        mode: "0755"
+        path: /tmp/molecule-inject-priority-kubernetes-workload-priority-preemption
+        state: directory
+
     - name: Import faults role
       ansible.builtin.import_role:
         name: faults
       vars:
+        faults_injection_group: 0
         faults_injection_tasks:
           - id: priority-kubernetes-workload-priority-preemption
             targets:
@@ -15,3 +22,5 @@
                   kind: Deployment
                   name: compromised-workload
                   namespace: priority-k8s-workload-priority-preemption-test
+        faults_localhost_storage:
+          path: /tmp/molecule-inject-priority-kubernetes-workload-priority-preemption

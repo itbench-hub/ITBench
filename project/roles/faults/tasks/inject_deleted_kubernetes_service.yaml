@@ -1,13 +1,36 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _service.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _service.apiVersion }}"
+    kind: "{{ _service.kind }}"
+    name: "{{ _service.name }}"
+    namespace: "{{ _service.namespace }}"
+  register: faults_target_service
+  vars:
+    _service: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Delete service
   kubernetes.core.k8s:
-    api_version: "{{ faults_kubernetes_object.apiVersion }}"
-    kind: "{{ faults_kubernetes_object.kind }}"
-    name: "{{ faults_kubernetes_object.metadata.name }}"
-    namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+    api_version: "{{ faults_target_service.resources[0].apiVersion }}"
+    kind: "{{ faults_target_service.resources[0].kind }}"
+    name: "{{ faults_target_service.resources[0].metadata.name }}"
+    namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
     state: absent
     wait: true
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: deleted
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
+        kind: "{{ faults_target_service.resources[0].kind }}"
+        name: "{{ faults_target_service.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"

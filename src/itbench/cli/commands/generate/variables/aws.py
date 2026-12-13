@@ -4,11 +4,10 @@ from pathlib import Path
 
 import click
 import questionary
-import yaml
 
 from itbench.cli.render import confirm_or_cancel, console
 from itbench.paths import repository
-from itbench.utils.ansible_vault import resolve_vault_password, vault_encrypt
+from itbench.utils.ansible_vault import dump_vault_yaml, resolve_vault_password, vault_encrypt
 
 
 def _output_path() -> Path:
@@ -63,7 +62,7 @@ def variables_aws_command(yes: bool) -> None:
     doc = _build_doc(creds)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
-        yaml.safe_dump(doc, default_flow_style=False, explicit_start=True, sort_keys=False),
+        dump_vault_yaml(doc),
         encoding="utf-8",
     )
     console.print(f"\n[green]AWS credentials written → {output}[/green]", soft_wrap=True)

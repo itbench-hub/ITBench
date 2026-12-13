@@ -1,7 +1,13 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Create ConfigMap
   kubernetes.core.k8s:
@@ -9,9 +15,9 @@
       apiVersion: v1
       kind: ConfigMap
       metadata:
-        labels: "{{ faults_kubernetes_object.metadata.labels | ansible.builtin.default({}) }}"
-        name: "{{ faults_kubernetes_object.metadata.name }}-config"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        labels: "{{ faults_target_workload.resources[0].metadata.labels | ansible.builtin.default({}) }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       data:
         config: |-
           {
@@ -45,25 +51,41 @@
           if __name__ == "__main__":
               main()
     state: present
+  register: faults_target_config_map
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_config_map.result.apiVersion }}"
+        kind: "{{ faults_target_config_map.result.kind }}"
+        name: "{{ faults_target_config_map.result.metadata.name }}"
+        namespace: "{{ faults_target_config_map.result.metadata.namespace }}"
 
 - name: Update workload init containers
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
             initContainers:
               - args:
-                  - -c
-                  - "python3.14 ~/scripts/load_config.py"
-                command:
-                  - /bin/sh
-                image: "{{ container_image_ubi10_python314_minimal }}"
+                  - python3.14
+                  - /opt/app-root/src/scripts/load_config.py
+                image: "{{ image_ubi10_python314_minimal.reference }}"
                 name: worker
                 securityContext:
                   allowPrivilegeEscalation: false
@@ -83,13 +105,34 @@
                   items:
                     - key: config
                       path: config.json
-                  name: "{{ faults_kubernetes_object.metadata.name }}-config"
+                  name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
                 name: config
               - configMap:
                   defaultMode: 0755
                   items:
                     - key: script
                       path: load_config.py
-                  name: "{{ faults_kubernetes_object.metadata.name }}-config"
+                  name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
                 name: scripts
     state: patched
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.template.spec.initContainers[?(@.name=='worker')]"
+          - "$.spec.template.spec.volumes[?(@.name=='config')]"
+          - "$.spec.template.spec.volumes[?(@.name=='scripts')]"
+      root_cause: false
+      object:
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

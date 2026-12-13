@@ -3,10 +3,17 @@
   hosts:
     - localhost
   tasks:
+    - name: Create directory for injection record
+      ansible.builtin.file:
+        mode: "0755"
+        path: /tmp/molecule-inject-crashing-kubernetes-workload-init-container
+        state: directory
+
     - name: Import faults role
       ansible.builtin.import_role:
         name: faults
       vars:
+        faults_injection_group: 0
         faults_injection_tasks:
           - id: crashing-kubernetes-workload-init-container
             targets:
@@ -15,3 +22,5 @@
                   kind: Deployment
                   name: compromised-workload
                   namespace: crashing-kubernetes-workload-init-container-test
+        faults_localhost_storage:
+          path: /tmp/molecule-inject-crashing-kubernetes-workload-init-container

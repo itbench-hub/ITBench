@@ -44,3 +44,42 @@
           - faults_deployment.resources[0].spec.template.spec.volumes | length >= 2
         fail_msg: Volumes were not added to the workload. Fault injection failed.
         success_msg: Volumes were successfully added to the workload.
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - '_metadata.fault == {"group": 0, "id": "crashing-kubernetes-workload-init-container", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _deployment}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _config_map_entry.action.type == "created"
+          - _config_map_entry.action.paths is ansible.builtin.undefined
+          - _config_map_entry.root_cause
+          - _config_map_entry.object == _config_map
+          - _deployment_entry.action.type == "modified"
+          - _deployment_entry.action.paths == _paths
+          - not _deployment_entry.root_cause
+          - _deployment_entry.object == _deployment
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _config_map:
+          apiVersion: v1
+          kind: ConfigMap
+          name: compromised-workload-config
+          namespace: crashing-kubernetes-workload-init-container-test
+        _config_map_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _deployment:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: compromised-workload
+          namespace: crashing-kubernetes-workload-init-container-test
+        _deployment_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"
+        _directory: /tmp/molecule-inject-crashing-kubernetes-workload-init-container/0-crashing-kubernetes-workload-init-container
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _paths:
+          - "$.spec.template.spec.initContainers[?(@.name=='worker')]"
+          - "$.spec.template.spec.volumes[?(@.name=='config')]"
+          - "$.spec.template.spec.volumes[?(@.name=='scripts')]"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

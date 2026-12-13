@@ -1,14 +1,39 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Scale workload to zero replicas
   kubernetes.core.k8s_scale:
-    api_version: "{{ faults_kubernetes_object.apiVersion }}"
-    kind: "{{ faults_kubernetes_object.kind }}"
-    name: "{{ faults_kubernetes_object.metadata.name }}"
-    namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+    api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
+    kind: "{{ faults_target_workload.resources[0].kind }}"
+    name: "{{ faults_target_workload.resources[0].metadata.name }}"
+    namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
     replicas: 0
     wait: true
     wait_timeout: 120
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.replicas"
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

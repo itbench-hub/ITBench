@@ -1,59 +1,131 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
-
-- name: Include worker nodes validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_worker_nodes.yaml
-
-- name: Select an available worker node randomly
-  ansible.builtin.set_fact:
-    faults_node: "{{ faults_sandbox_nodes | ansible.builtin.random(seed=random_fault_injection_seed) }}"
-
-- name: Assign workload to selected worker node
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
-      metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
-      spec:
-        template:
-          spec:
-            nodeSelector:
-              "kubernetes.io/hostname": "{{ faults_node.metadata.name }}"
-    state: patched
-
-- name: Wait for workload to update
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
   kubernetes.core.k8s_info:
-    api_version: "{{ faults_kubernetes_object.apiVersion }}"
-    kind: "{{ faults_kubernetes_object.kind }}"
-    name: "{{ faults_kubernetes_object.metadata.name }}"
-    namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
-  delay: 15
-  register: faults_patched_workload
-  retries: 20
-  until:
-    - faults_patched_workload.api_found
-    - faults_patched_workload.resources | ansible.builtin.length == 1
-    - faults_patched_workload.resources[0].status.availableReplicas == faults_patched_workload.resources[0].status.replicas
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
-- name: Cordon the selected worker node
-  kubernetes.core.k8s_drain:
-    name: "{{ faults_node.metadata.name }}"
-    state: cordon
+- name: Inject fault
+  vars:
+    _target_node: >-
+      {{
+        query("kubernetes.core.k8s", api_version= "v1", kind="Node", label_selector="itbench.io/sandbox=true") |
+        ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
+      }}
+  block:
+    - name: Assign workload to selected worker node
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+          kind: "{{ faults_target_workload.resources[0].kind }}"
+          metadata:
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+          spec:
+            template:
+              spec:
+                nodeSelector:
+                  "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
+        state: patched
+        wait: "{{ faults_target_workload.resources[0].kind != 'StatefulSet' }}"
 
-# NOTE: Do not wait for the following operation to complete successfully.
-#       It will not because the node is cordoned and thus no new pods can
-#       be created on the node.
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.template.spec.nodeSelector"
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+            kind: "{{ faults_target_workload.resources[0].kind }}"
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
 
-- name: Scale workload
-  kubernetes.core.k8s_scale:
-    api_version: "{{ faults_kubernetes_object.apiVersion }}"
-    kind: "{{ faults_kubernetes_object.kind }}"
-    name: "{{ faults_kubernetes_object.metadata.name }}"
-    namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
-    replicas: "{{ faults_kubernetes_object.spec.replicas + 1 }}"
-    wait: false
+    - name: Wait for workload to update
+      kubernetes.core.k8s_info:
+        api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+      delay: 15
+      register: faults_patched_workload
+      retries: 20
+      until:
+        - faults_patched_workload.resources | ansible.builtin.length == 1
+        - faults_patched_workload.resources[0].status.observedGeneration is ansible.builtin.defined
+        - faults_patched_workload.resources[0].status.observedGeneration >= faults_patched_workload.resources[0].metadata.generation
+        - faults_patched_workload.resources[0].status.availableReplicas is ansible.builtin.defined
+        - faults_patched_workload.resources[0].status.availableReplicas == faults_patched_workload.resources[0].spec.replicas
+        - faults_patched_workload.resources[0].status.updatedReplicas is ansible.builtin.defined
+        - faults_patched_workload.resources[0].status.updatedReplicas == faults_patched_workload.resources[0].spec.replicas
+        - faults_patched_workload.resources[0].status.currentRevision is ansible.builtin.defined
+        - faults_patched_workload.resources[0].status.currentRevision == faults_patched_workload.resources[0].status.updateRevision
+      when:
+        - faults_target_workload.resources[0].kind == 'StatefulSet'
+
+    - name: Cordon the selected worker node
+      kubernetes.core.k8s_drain:
+        name: "{{ _target_node.metadata.name }}"
+        state: cordon
+
+    # The node is cluster-scoped, so it has no namespace, and it is not a root cause: the workload is.
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.unschedulable"
+          root_cause: false
+          object:
+            apiVersion: "{{ _target_node.apiVersion }}"
+            kind: "{{ _target_node.kind }}"
+            name: "{{ _target_node.metadata.name }}"
+
+    # NOTE: Do not wait for the following operation to complete successfully.
+    #       It will not because the node is cordoned and thus no new pods can
+    #       be created on the node.
+
+    - name: Scale workload
+      kubernetes.core.k8s_scale:
+        api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        replicas: "{{ faults_target_workload.resources[0].spec.replicas + 1 }}"
+        wait: false
+
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '3-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.replicas"
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+            kind: "{{ faults_target_workload.resources[0].kind }}"
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

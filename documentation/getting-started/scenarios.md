@@ -36,7 +36,7 @@ brew install mise
 2. Install pinned tools and project dependencies:
 ```shell
 mise install
-mise run install:dev
+mise run install:dependencies:dev
 ```
 
 ## Set Up

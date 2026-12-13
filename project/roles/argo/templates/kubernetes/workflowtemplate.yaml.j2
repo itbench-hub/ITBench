@@ -6,7 +6,7 @@ metadata:
     "itbench.io/ansible-role": argo
     "itbench.io/layer": orchestration
   name: itbench-scenario-execution
-  namespace: "[[ helm_release_argo_workflows.namespace ]]"
+  namespace: "[[ itbench_argo_workflows.namespace ]]"
 spec:
   arguments:
     parameters:
@@ -20,10 +20,24 @@ spec:
       - name: s3_directory
         value: ""
   entrypoint: scenario-execution
+  # The volume is created for each workflow and shared by its steps, so `inject faults` and the steps after it see the
+  # injection record. Argo deletes it when the workflow is deleted or garbage collected, not when the workflow ends.
+  securityContext:
+    fsGroup: 1001
+  serviceAccountName: "[[ itbench_argo_workflows.service_account ]]"
   # Runs that target the same environment cluster queue behind each other.
   synchronization:
-    mutex:
-      name: "{{workflow.parameters.environment_secret}}"
+    mutexes:
+      - name: "{{workflow.parameters.environment_secret}}"
+  volumeClaimTemplates:
+    - metadata:
+        name: storage-volume
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi
   volumes:
     - name: kubeconfig-volume
       secret:
@@ -95,9 +109,15 @@ spec:
                 - name: args
                   value: remove faults
 
+          # Steps share one ReadWriteOnce volume, so this one waits for the step before it instead of running beside it.
+          - name: sync-injection-records
+            template: sync-injection-records-step
+            depends: "remove-faults.Succeeded || remove-faults.Failed || remove-faults.Skipped"
+            when: "{{workflow.parameters.workflow_variant}} != setup"
+
           - name: undeploy-environment
             template: run-itbench-step
-            depends: "remove-faults.Succeeded || remove-faults.Failed || remove-faults.Skipped"
+            depends: "sync-injection-records.Succeeded || sync-injection-records.Failed || sync-injection-records.Skipped"
             when: "{{workflow.parameters.workflow_variant}} != setup"
             arguments:
               parameters:
@@ -127,14 +147,79 @@ spec:
             value: "[[ storage_s3_endpoint | default('') ]]"
           - name: ITBENCH_S3_DIRECTORY
             value: "{{workflow.parameters.s3_directory}}"
+          # Where `inject faults` keeps the injection record. A path, not a Kubernetes name.
+          - name: ITBENCH_LOCALHOST_DIRECTORY
+            value: /itbench-storage
         envFrom:
           # Provides ITBENCH_S3_USERNAME and ITBENCH_S3_PASSWORD.
           - secretRef:
               name: aws-credentials
               optional: true
+          # Provides ITBENCH_FAULT_SEED and ITBENCH_PASSWORD_SEED.
+          - secretRef:
+              name: itbench-seeds
+              optional: true
+          # Provides ITBENCH_KUBERNETES_TOPOLOGY_MANAGER_SALT.
+          - secretRef:
+              name: itbench-salts
+              optional: true
         volumeMounts:
           - name: kubeconfig-volume
             mountPath: /etc/itbench
+            readOnly: true
+          - name: storage-volume
+            mountPath: /itbench-storage
+
+    # Copies the injection record of every fault group (`<group>-fault/`) to the S3 bucket next to the exported records,
+    # when S3 is configured.
+    - name: sync-injection-records-step
+      container:
+        image: "[[ image_aws_cli.reference ]]"
+        imagePullPolicy: IfNotPresent
+        command:
+          - /bin/sh
+          - -c
+        args:
+          - |-
+            if [ -z "$ITBENCH_S3_BUCKET" ] || [ -z "$AWS_ENDPOINT_URL_S3" ]; then
+              echo "S3 is not configured, the injection record stays on the workflow volume."
+              exit 0
+            fi
+            if ! ls -d /itbench-storage/*-fault > /dev/null 2>&1; then
+              echo "No injection record found."
+              exit 0
+            fi
+            aws s3 sync /itbench-storage \
+              "s3://$ITBENCH_S3_BUCKET/${ITBENCH_S3_DIRECTORY:+$ITBENCH_S3_DIRECTORY/}" \
+              --exclude "*" --include "*-fault/*"
+        env:
+          - name: HOME
+            value: /tmp
+          - name: ITBENCH_S3_BUCKET
+            value: "[[ storage_s3_bucket | default('') ]]"
+          - name: AWS_ENDPOINT_URL_S3
+            value: "[[ storage_s3_endpoint | default('') ]]"
+          - name: ITBENCH_S3_DIRECTORY
+            value: "{{workflow.parameters.s3_directory}}"
+          - name: AWS_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                key: ITBENCH_S3_USERNAME
+                name: aws-credentials
+                optional: true
+          - name: AWS_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                key: ITBENCH_S3_PASSWORD
+                name: aws-credentials
+                optional: true
+          - name: AWS_REQUEST_CHECKSUM_CALCULATION
+            value: when_required
+          - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+            value: when_required
+        volumeMounts:
+          - name: storage-volume
+            mountPath: /itbench-storage
             readOnly: true
 
     - name: pause-step

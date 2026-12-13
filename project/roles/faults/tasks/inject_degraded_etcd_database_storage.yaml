@@ -1,23 +1,78 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
 - name: Create ConfigMaps to pressure etcd storage
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: v1
-      kind: ConfigMap
-      metadata:
-        labels:
-          "app.kubernetes.io/managed-by": ansible
-          "app.kubernetes.io/part-of": itbench
-          "itbench.io/layer": application
-        name: "application-config-{{ item }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
-      data:
-        payload: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_lowercase,digits length=102400') }}"
+      - apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          labels: >-
+            {{
+              faults_target_workload.resources[0].metadata.labels |
+              ansible.builtin.default({}) |
+              ansible.builtin.combine({"app.kubernetes.io/component": "database"})
+            }}
+          name: "{{ faults_target_workload.resources[0].metadata.name }}-database-config"
+          namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        data:
+          payload: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_lowercase,digits length=921600') }}"
+      - apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          labels: >-
+            {{
+              faults_target_workload.resources[0].metadata.labels |
+              ansible.builtin.default({}) |
+              ansible.builtin.combine({"app.kubernetes.io/component": "storage"})
+            }}
+          name: "{{ faults_target_workload.resources[0].metadata.name }}-storage-config"
+          namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        data:
+          payload: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_lowercase,digits length=921600') }}"
+      - apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          labels: >-
+            {{
+              faults_target_workload.resources[0].metadata.labels |
+              ansible.builtin.default({}) |
+              ansible.builtin.combine({"app.kubernetes.io/component": "processor"})
+            }}
+          name: "{{ faults_target_workload.resources[0].metadata.name }}-offline-config"
+          namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        data:
+          payload: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_lowercase,digits length=921600') }}"
     state: present
-  loop: "{{ range(1, 51) | list }}"
+  register: faults_target_config_maps
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, _file_name] | ansible.builtin.path_join }}"
+    mode: "0644"
+  loop: "{{ faults_target_config_maps.result.results }}"
   loop_control:
-    label: "application-config-{{ item }}"
+    index_var: result_index
+    label: configmap/{{ config_map.result.metadata.name }}
+    loop_var: config_map
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: true
+      object:
+        apiVersion: "{{ config_map.result.apiVersion }}"
+        kind: "{{ config_map.result.kind }}"
+        name: "{{ config_map.result.metadata.name }}"
+        namespace: "{{ config_map.result.metadata.namespace }}"
+    _file_name: "{{ result_index + 1 }}-entry.json"

@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-import yaml
 
 from click.testing import CliRunner
 
@@ -80,10 +79,11 @@ def test_command_writes_aws_yaml_to_the_repository_group_vars(output: Path) -> N
 
     assert result.exit_code == 0, result.output
     assert output.exists()
-    content = yaml.safe_load(output.read_text())
-    assert content["aws_region"] == "us-east-1"
-    assert "$ANSIBLE_VAULT;" in content["aws_access_key_id"]
-    assert "$ANSIBLE_VAULT;" in content["aws_secret_access_key"]
+    raw = output.read_text(encoding="utf-8")
+    assert "aws_region: us-east-1" in raw
+    assert "aws_access_key_id: !vault |\n" in raw
+    assert "aws_secret_access_key: !vault |\n" in raw
+    assert "$ANSIBLE_VAULT;" in raw
 
 
 def test_command_does_not_accept_an_output_path(output: Path) -> None:
@@ -119,8 +119,9 @@ def test_command_overwrites_existing_file_with_yes(output: Path) -> None:
         _mock_prompts(mock_q, region="us-west-2", key_id="AKIANEW", secret="newsecret")  # pragma: allowlist secret
         runner.invoke(variables_aws_command, ["--yes"])
 
-    content = yaml.safe_load(output.read_text())
-    assert content["aws_region"] == "us-west-2"
+    raw = output.read_text(encoding="utf-8")
+    assert "aws_region: us-west-2" in raw
+    assert "aws_access_key_id: !vault |\n" in raw
 
 
 def test_command_overwrites_existing_file_when_confirmed(output: Path, terminal_input: io.BytesIO) -> None:
@@ -139,7 +140,9 @@ def test_command_overwrites_existing_file_when_confirmed(output: Path, terminal_
         runner.invoke(variables_aws_command, [], input=terminal_input)
 
     assert mock_confirm.call_args.args[0] == f"{output} already exists. Overwrite it?"
-    assert yaml.safe_load(output.read_text())["aws_region"] == "us-west-2"
+    raw = output.read_text(encoding="utf-8")
+    assert "aws_region: us-west-2" in raw
+    assert "aws_access_key_id: !vault |\n" in raw
 
 
 def test_command_keeps_existing_file_when_overwrite_declined(output: Path, terminal_input: io.BytesIO) -> None:

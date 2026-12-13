@@ -1,0 +1,155 @@
+"""Injection record Pydantic models for ITBench.
+
+Each model is a direct translation of one JSON file that ``manage_faults.yaml`` writes on the machine that runs
+``itbench inject faults``, under ``<local storage>/<group>-fault/``. The models do not know where a file sits or how
+files belong together: finding and merging them is done by ``itbench.utils.ground_truth``. A record holds names, paths
+and times only, never values.
+"""
+
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from itbench.models.ground_truth import GroundTruthObjectAction
+from itbench.models.kubernetes import KubernetesObject
+
+
+class InjectionRecordStatusType(StrEnum):
+    """Status an injection or a waiter writes."""
+
+    Completed = "completed"
+    Failed = "failed"
+    Started = "started"
+
+
+class InjectionRecordWaiterPhase(StrEnum):
+    """Phase of a fault group a waiter runs in."""
+
+    PostInjection = "post-injection"
+    PreInjection = "pre-injection"
+
+
+class InjectionRecordStatus(BaseModel):
+    """``0-status.json`` (status ``started``) and ``1-status.json`` (``completed`` or ``failed``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: InjectionRecordStatusType = Field(
+        description="Status the file records.",
+    )
+    timestamp: datetime = Field(
+        description="Time the status was written, in UTC.",
+    )
+
+
+class InjectionRecordAction(BaseModel):
+    """What a task did to an object."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    completed: datetime = Field(
+        description="Time the action completed, in UTC.",
+    )
+    paths: list[str] = Field(
+        default_factory=list,
+        description="JSONPath of every field the action changed. Only for a modified object, and never with values.",
+    )
+    type: GroundTruthObjectAction = Field(
+        description="What the action did to the object.",
+    )
+
+
+class InjectionRecordEntry(BaseModel):
+    """``<n>-entry.json``: one action of an injection or a waiter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: InjectionRecordAction = Field(
+        description="What was done to the object.",
+    )
+    object: KubernetesObject = Field(
+        description="Object the action was done to.",
+    )
+    root_cause: bool = Field(
+        description="Whether the object is part of the root cause of the fault. Always false for a waiter.",
+    )
+
+
+class InjectionRecordFault(BaseModel):
+    """The fault an injection applied."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    group: int = Field(
+        description="Position of the fault group in its scenario.",
+    )
+    id: str = Field(
+        description="Fault identifier, e.g. scaled-to-zero-kubernetes-workload.",
+    )
+    index: int = Field(
+        description="Position of the fault in its group.",
+    )
+
+
+class InjectionRecordWaiter(BaseModel):
+    """The waiter a task ran."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(
+        description="Waiter identifier, e.g. scale-kubernetes-workload.",
+    )
+    index: int = Field(
+        description="Position of the waiter in its phase.",
+    )
+    phase: InjectionRecordWaiterPhase = Field(
+        description="Phase of the fault group the waiter ran in.",
+    )
+
+
+class InjectionRecordTarget(BaseModel):
+    """A target of an injection, as the scenario names it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kubernetes: KubernetesObject = Field(
+        description="Kubernetes object the scenario targets.",
+    )
+
+
+class InjectionRecordMetadata(BaseModel):
+    """``metadata.json`` of an injection."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fault: InjectionRecordFault = Field(
+        description="Fault the injection applied.",
+    )
+    targets: list[InjectionRecordTarget] = Field(
+        default_factory=list,
+        description="Targets the scenario names for the injection.",
+    )
+
+
+class WaiterRecordMetadata(BaseModel):
+    """``metadata.json`` of a waiter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    waiter: InjectionRecordWaiter = Field(
+        description="Waiter the task ran.",
+    )
+
+
+class InjectionRecordDuration(BaseModel):
+    """``duration.json`` of a fault group."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ended: datetime = Field(
+        description="Time the group playbook ended, after the post-injection waiters, in UTC.",
+    )
+    started: datetime = Field(
+        description="Time the group playbook started, in UTC.",
+    )

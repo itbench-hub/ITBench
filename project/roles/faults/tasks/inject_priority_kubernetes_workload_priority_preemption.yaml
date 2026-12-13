@@ -1,122 +1,239 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
-
-- name: Include worker nodes validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_worker_nodes.yaml
-
-- name: Select an available worker node randomly
-  ansible.builtin.set_fact:
-    faults_node: "{{ faults_sandbox_nodes | ansible.builtin.random(seed=random_fault_injection_seed) }}"
-
-- name: Create PriorityClass (high priority)
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: scheduling.k8s.io/v1
-      kind: PriorityClass
-      metadata:
-        labels:
-          "app.kubernetes.io/managed-by": ansible
-          "app.kubernetes.io/part-of": itbench
-          "itbench.io/layer": application
-        name: application-critical
-      description: High priority class for application workloads
-      globalDefault: false
-      value: 10000
-    state: present
-
-- name: Create PriorityClass (lower priority)
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: scheduling.k8s.io/v1
-      kind: PriorityClass
-      metadata:
-        labels:
-          "app.kubernetes.io/managed-by": ansible
-          "app.kubernetes.io/part-of": itbench
-          "itbench.io/layer": application
-        name: application-non-critical
-      description: Lower priority class for application workloads
-      globalDefault: false
-      value: 1
-    state: present
-
-- name: Patch workload with priority class and assign to node
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
-      metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
-      spec:
-        template:
-          spec:
-            nodeSelector:
-              "kubernetes.io/hostname": "{{ faults_node.metadata.name }}"
-            priorityClassName: application-non-critical
-    state: patched
-
-- name: Wait for workload to update
-  delay: 15
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
   kubernetes.core.k8s_info:
-    api_version: "{{ faults_kubernetes_object.apiVersion }}"
-    kind: "{{ faults_kubernetes_object.kind }}"
-    name: "{{ faults_kubernetes_object.metadata.name }}"
-    namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
-  register: faults_patched_workload
-  retries: 20
-  until:
-    - faults_patched_workload.api_found
-    - faults_patched_workload.resources | ansible.builtin.length == 1
-    - faults_patched_workload.resources[0].status.availableReplicas == faults_patched_workload.resources[0].status.replicas
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
-- name: Create priority workload
+- name: Create PriorityClasses
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        labels: "{{ labels }}"
-        name: critical-data-collector
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
-      spec:
-        replicas: "{{ replicas + 1 }}"
-        selector:
-          matchLabels: "{{ labels }}"
-        template:
-          metadata:
-            labels: "{{ labels }}"
-          spec:
-            containers:
-              - args:
-                  - -c
-                  - "sleep infinity"
-                command:
-                  - /bin/sh
-                image: "{{ container_image_ubi10_ubi_minimal }}"
-                name: worker
-                resources:
-                  requests:
-                    cpu: "{{ ((((faults_node.status.allocatable.cpu | int) - 1) / replicas) * 1000) }}m"
-                    memory: 1Mi
-            nodeSelector:
-              "kubernetes.io/hostname": "{{ faults_node.metadata.name }}"
-            priorityClassName: application-critical
-            tolerations:
-              - effect: NoSchedule
-                key: itbench.io/sandbox
-                operator: Equal
-                value: "true"
+      - apiVersion: scheduling.k8s.io/v1
+        kind: PriorityClass
+        metadata:
+          labels:
+            "app.kubernetes.io/managed-by": ansible
+            "app.kubernetes.io/part-of": itbench
+            "itbench.io/layer": application
+          name: application-critical
+        description: High priority class for application workloads
+        globalDefault: false
+        value: 10000
+      - apiVersion: scheduling.k8s.io/v1
+        kind: PriorityClass
+        metadata:
+          labels:
+            "app.kubernetes.io/managed-by": ansible
+            "app.kubernetes.io/part-of": itbench
+            "itbench.io/layer": application
+          name: application-non-critical
+        description: Lower priority class for application workloads
+        globalDefault: false
+        value: 1
     state: present
-    wait: true
+  register: faults_target_priority_classes
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, _file_name] | ansible.builtin.path_join }}"
+    mode: "0644"
+  loop: "{{ faults_target_priority_classes.result.results }}"
+  loop_control:
+    index_var: result_index
+    label: priorityclass/{{ priorityclass.result.metadata.name }}
+    loop_var: priorityclass
   vars:
-    labels: >-
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: false
+      object:
+        apiVersion: "{{ priorityclass.result.apiVersion }}"
+        kind: "{{ priorityclass.result.kind }}"
+        name: "{{ priorityclass.result.metadata.name }}"
+    _file_name: "{{ result_index + 1 }}-entry.json"
+
+- name: Inject fault
+  vars:
+    _target_node: >-
       {{
-        faults_kubernetes_object.metadata.labels |
-        ansible.builtin.default({}) |
-        ansible.builtin.combine({"app.kubernetes.io/name": "critical-data-collector"})
+        query("kubernetes.core.k8s", api_version= "v1", kind="Node", label_selector="itbench.io/sandbox=true") |
+        ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
       }}
-    replicas: 20
+    _target_replicas: 2
+  block:
+    - name: Patch workload with priority class and assign to node
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+          kind: "{{ faults_target_workload.resources[0].kind }}"
+          metadata:
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+          spec:
+            template:
+              spec:
+                nodeSelector:
+                  "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
+                priorityClassName: application-non-critical
+        state: patched
+        wait: "{{ faults_target_workload.resources[0].kind != 'StatefulSet' }}"
+
+    - name: Wait for workload to update
+      kubernetes.core.k8s_info:
+        api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+      delay: 15
+      register: faults_patched_workload
+      retries: 20
+      until:
+        - faults_patched_workload.resources | ansible.builtin.length == 1
+        - faults_patched_workload.resources[0].status.observedGeneration is ansible.builtin.defined
+        - faults_patched_workload.resources[0].status.observedGeneration >= faults_patched_workload.resources[0].metadata.generation
+        - faults_patched_workload.resources[0].status.availableReplicas is ansible.builtin.defined
+        - faults_patched_workload.resources[0].status.availableReplicas == faults_patched_workload.resources[0].spec.replicas
+        - faults_patched_workload.resources[0].status.updatedReplicas is ansible.builtin.defined
+        - faults_patched_workload.resources[0].status.updatedReplicas == faults_patched_workload.resources[0].spec.replicas
+        - faults_patched_workload.resources[0].status.currentRevision is ansible.builtin.defined
+        - faults_patched_workload.resources[0].status.currentRevision == faults_patched_workload.resources[0].status.updateRevision
+      when:
+        - faults_target_workload.resources[0].kind == 'StatefulSet'
+
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '3-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.template.spec.nodeSelector"
+              - "$.spec.template.spec.priorityClassName"
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+            kind: "{{ faults_target_workload.resources[0].kind }}"
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+
+    - name: Calculate priority pod CPU request using Python
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_python_interpreter | ansible.builtin.default(ansible_playbook_python) }}"
+          - -c
+          - |
+            import json
+            import sys
+
+            from decimal import Decimal
+
+            from kubernetes.utils import parse_quantity
+
+            containers = json.loads(sys.argv[1])
+            node_cpu = parse_quantity(sys.argv[2])
+
+            containers_cpu = Decimal(0)
+            for c in containers:
+              resources = c.get("resources") or {}
+              requests = resources.get("requests") or {}
+
+              cpu = requests.get("cpu", "100m")
+              containers_cpu += parse_quantity(cpu)
+
+            node_cpu_m = int(int(node_cpu * 1000) * 0.85) # Using only 85% to leave for daemonsets
+            containers_cpu_m = int(containers_cpu * 1000)
+
+            # Size 2 pods so (2 * pod_cpu + target_cpu) > node_cpu
+            pod_cpu_m = (node_cpu_m - (containers_cpu_m // 2)) // {{ _target_replicas }}
+
+            print(json.dumps({
+                "millicores": {
+                    "containers": containers_cpu_m,
+                    "node": node_cpu_m,
+                    "pod": pod_cpu_m
+                }
+            }))
+          - >-
+            {{
+              faults_target_workload.resources[0].spec.template.spec.containers |
+              ansible.builtin.to_json
+            }}
+          - "{{ _target_node.status.allocatable.cpu }}"
+      changed_when:
+        - false
+      register: faults_python_cpu_calculator_result
+
+    - name: Create priority workload (2 replicas)
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            labels: "{{ _labels }}"
+            name: critical-data-collector
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+          spec:
+            replicas: "{{ _target_replicas }}"
+            selector:
+              matchLabels: "{{ _labels }}"
+            template:
+              metadata:
+                labels: "{{ _labels }}"
+              spec:
+                containers:
+                  - args:
+                      - infinity
+                    command:
+                      - sleep
+                    image: "{{ image_ubi10_micro.reference }}"
+                    name: worker
+                    resources:
+                      requests:
+                        cpu: "{{ (faults_python_cpu_calculator_result.stdout | from_json).millicores.pod }}m"
+                        memory: 25Mi
+                nodeSelector:
+                  "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
+                priorityClassName: application-critical
+                tolerations:
+                  - effect: NoSchedule
+                    key: itbench.io/sandbox
+                    operator: Equal
+                    value: "true"
+        state: present
+        wait: true
+      register: faults_target_priority_workload
+      vars:
+        _labels: >-
+          {{
+            faults_target_workload.resources[0].metadata.labels |
+            ansible.builtin.default({}) |
+            ansible.builtin.combine({"app.kubernetes.io/name": "critical-data-collector"})
+          }}
+
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '4-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: created
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_priority_workload.result.apiVersion }}"
+            kind: "{{ faults_target_priority_workload.result.kind }}"
+            name: "{{ faults_target_priority_workload.result.metadata.name }}"
+            namespace: "{{ faults_target_priority_workload.result.metadata.namespace }}"

@@ -13,5 +13,9 @@ class ConfigError(CLIError):
     """The configuration (environment variables) is invalid."""
 
 
+class ITBenchError(CLIError):
+    """The ITBench CLI of the repository root failed for one cluster."""
+
+
 class KOpsError(CLIError):
     """A kops invocation (or a step around it) failed for one cluster."""

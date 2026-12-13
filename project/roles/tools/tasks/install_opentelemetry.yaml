@@ -1,8 +1,7 @@
 ---
 - name: Install OpenTelemetry Operator on Kubernetes
   kubernetes.core.helm:
-    chart_ref: "{{ helm_chart_opentelemetry_operator.reference }}"
-    chart_version: "{{ helm_chart_opentelemetry_operator.version }}"
+    chart_ref: "{{ helm_chart_opentelemetry_operator.url }}"
     release_name: "{{ helm_release_opentelemetry_operator.name }}"
     release_namespace: "{{ itbench_namespaces.operators }}"
     release_state: present
@@ -93,7 +92,11 @@
                 traces_store:
                   clickhouse:
                     addresses:
-                      - "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
+                      - >-
+                        {{
+                          fqdn_itbench_clickhouse_database_observability.tcp |
+                          ansible.builtin.urlsplit("netloc")
+                        }}
                     auth:
                       basic:
                         password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
@@ -125,7 +128,7 @@
         envFrom:
           - secretRef:
               name: "{{ 'clickhouse-user-' ~ itbench_clickhouse_databases.observability.users.jaeger.name }}"
-        image: "{{ container_image_jaegertracing_jaeger }}"
+        image: "{{ image_jaeger.reference }}"
         mode: deployment
         observability:
           metrics:
@@ -159,7 +162,7 @@
           exporters:
             clickhouse/istio:
               database: istio
-              endpoint: "{{ _fqdn_clickhouse }}"
+              endpoint: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
               logs_table_name: access_logs
               password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
               retry_on_failure:
@@ -173,7 +176,7 @@
               username: ${env:CLICKHOUSE_USER}
             clickhouse/kubernetes_events:
               database: kubernetes
-              endpoint: "{{ _fqdn_clickhouse }}"
+              endpoint: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
               logs_table_name: events
               password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
               retry_on_failure:
@@ -187,7 +190,7 @@
               username: ${env:CLICKHOUSE_USER}
             clickhouse/kubernetes_infrastructure:
               database: kubernetes
-              endpoint: "{{ _fqdn_clickhouse }}"
+              endpoint: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
               logs_table_name: infrastructure
               password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
               retry_on_failure:
@@ -201,7 +204,7 @@
               username: ${env:CLICKHOUSE_USER}
             clickhouse/kubernetes_topology:
               database: kubernetes
-              endpoint: "{{ _fqdn_clickhouse }}"
+              endpoint: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
               logs_table_name: topology
               password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
               retry_on_failure:
@@ -214,7 +217,7 @@
                 queue_size: 1000
               username: ${env:CLICKHOUSE_USER}
             otlp_grpc/jaeger:
-              endpoint: "{{ fqdn_itbench_opentelemetry_collectors_jaeger.collector }}"
+              endpoint: "{{ fqdn_itbench_opentelemetry_collectors_jaeger.collector.grpc }}"
               retry_on_failure:
                 enabled: true
               sending_queue:
@@ -323,8 +326,6 @@
       reason: Reconciled
       status: "True"
       type: Ready
-  vars:
-    _fqdn_clickhouse: "tcp://{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
 
 - name: Install OpenTelemetry Collector for OTLP applications gateway
   kubernetes.core.k8s:
@@ -339,7 +340,7 @@
           exporters:
             clickhouse/bank_of_anthos:
               database: bank_of_anthos
-              endpoint: "{{ _fqdn_clickhouse }}"
+              endpoint: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
               logs_table_name: logs
               password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
               retry_on_failure:
@@ -353,7 +354,7 @@
               username: ${env:CLICKHOUSE_USER}
             clickhouse/microservices_demo:
               database: microservices_demo
-              endpoint: "{{ _fqdn_clickhouse }}"
+              endpoint: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
               logs_table_name: logs
               password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
               retry_on_failure:
@@ -367,7 +368,7 @@
               username: ${env:CLICKHOUSE_USER}
             clickhouse/opentelemetry_demo:
               database: opentelemetry_demo
-              endpoint: "{{ _fqdn_clickhouse }}"
+              endpoint: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
               logs_table_name: logs
               password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
               retry_on_failure:
@@ -380,7 +381,7 @@
                 queue_size: 1000
               username: ${env:CLICKHOUSE_USER}
             otlp_grpc/jaeger:
-              endpoint: "{{ fqdn_itbench_opentelemetry_collectors_jaeger.collector }}"
+              endpoint: "{{ fqdn_itbench_opentelemetry_collectors_jaeger.collector.grpc }}"
               retry_on_failure:
                 enabled: true
               sending_queue:
@@ -493,5 +494,3 @@
       reason: Reconciled
       status: "True"
       type: Ready
-  vars:
-    _fqdn_clickhouse: "tcp://{{ fqdn_itbench_clickhouse_database_observability.tcp }}"

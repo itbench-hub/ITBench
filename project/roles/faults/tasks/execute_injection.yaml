@@ -1,0 +1,66 @@
+---
+- name: Create directory for injection record
+  ansible.builtin.file:
+    mode: "0755"
+    path: "{{ [faults_root_directory.path, _name] | ansible.builtin.path_join }}"
+    state: directory
+  register: faults_record_directory
+  vars:
+    _name: "{{ injection_task_index }}-{{ injection_task.id }}"
+
+- name: Write metadata record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, 'metadata.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      fault:
+        group: "{{ faults_injection_group }}"
+        id: "{{ injection_task.id }}"
+        index: "{{ injection_task_index }}"
+      targets: "{{ injection_task.targets | ansible.builtin.default([]) }}"
+
+- name: Write status record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '0-status.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      status: started
+      timestamp: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+
+- name: Inject fault
+  block:
+    - name: Include injection tasks
+      ansible.builtin.include_tasks:
+        apply:
+          tags:
+            - inject_faults
+        file: "inject_{{ injection_task.id | ansible.builtin.replace('-', '_') }}.yaml"
+
+    - name: Write status record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '1-status.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          status: completed
+          timestamp: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+
+  rescue:
+    - name: Write status record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '1-status.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          status: failed
+          timestamp: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+
+    - name: Fail playbook with `injection failure` error
+      ansible.builtin.fail:
+        msg: "{{ injection_task.id }} injection failed: {{ ansible_failed_result.msg | ansible.builtin.default('') }}"

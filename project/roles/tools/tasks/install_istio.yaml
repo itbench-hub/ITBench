@@ -19,8 +19,7 @@
 
     - name: Install Istio Base (CRDs)
       kubernetes.core.helm:
-        chart_ref: "{{ helm_chart_istio_base.reference }}"
-        chart_version: "{{ helm_chart_istio_base.version }}"
+        chart_ref: "{{ helm_chart_istio_base.url }}"
         release_name: "{{ helm_release_istio_base.name }}"
         release_namespace: "{{ helm_release_istio_base.namespace }}"
         release_state: present
@@ -30,8 +29,7 @@
 
     - name: Install Istiod Control Plane
       kubernetes.core.helm:
-        chart_ref: "{{ helm_chart_istio_istiod.reference }}"
-        chart_version: "{{ helm_chart_istio_istiod.version }}"
+        chart_ref: "{{ helm_chart_istio_istiod.url }}"
         release_name: "{{ helm_release_istio_istiod.name }}"
         release_namespace: "{{ tools_namespace_istio_istiod }}"
         release_state: present
@@ -43,18 +41,17 @@
               - name: jaeger
                 opentelemetry:
                   port: "{{ itbench_opentelemetry_gateways.infrastructure.ports.traces }}"
-                  service: "{{ _fqdn_itbench_opentelemetry_gateway_infrastructure }}"
+                  service: "{{ _fqdn_itbench_otel_gateway_infra }}"
               - envoyOtelAls:
                   port: "{{ itbench_opentelemetry_gateways.infrastructure.ports.istio }}"
-                  service: "{{ _fqdn_itbench_opentelemetry_gateway_infrastructure }}"
+                  service: "{{ _fqdn_itbench_otel_gateway_infra }}"
                 name: opentelemetry
           profile: ambient
         wait: true
 
     - name: Install Istio CNI Node Agent
       kubernetes.core.helm:
-        chart_ref: "{{ helm_chart_istio_cni.reference }}"
-        chart_version: "{{ helm_chart_istio_cni.version }}"
+        chart_ref: "{{ helm_chart_istio_cni.url }}"
         release_name: "{{ helm_release_istio_cni.name }}"
         release_namespace: "{{ tools_namespace_istio_cni }}"
         release_state: present
@@ -65,8 +62,7 @@
 
     - name: Install Istio ZTunnel
       kubernetes.core.helm:
-        chart_ref: "{{ helm_chart_istio_ztunnel.reference }}"
-        chart_version: "{{ helm_chart_istio_ztunnel.version }}"
+        chart_ref: "{{ helm_chart_istio_ztunnel.url }}"
         release_name: "{{ helm_release_istio_ztunnel.name }}"
         release_namespace: "{{ tools_namespace_istio_ztunnel }}"
         release_state: present

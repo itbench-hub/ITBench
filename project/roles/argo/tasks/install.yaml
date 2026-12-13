@@ -1,18 +1,34 @@
 ---
-- name: Create Argo namespace
+- name: Create Argo Workflows namespace
   kubernetes.core.k8s:
     resource_definition:
       apiVersion: "{{ 'project.openshift.io/v1' if argo_cluster.platform == 'openshift' else 'v1' }}"
       kind: "{{ 'Project' if argo_cluster.platform == 'openshift' else 'Namespace' }}"
       metadata:
-        labels:
-          "itbench.io/ansible-role": argo
-          "itbench.io/gateway-access": shared
-          "itbench.io/inject": "false"
-          "itbench.io/layer": orchestration
-          "itbench.io/monitor": "true"
-        name: "{{ helm_release_argo_workflows.namespace }}"
+        metadata:
+          labels: >-
+            {{
+              itbench_namespace.labels |
+              ansible.builtin.default({}) |
+              ansible.builtin.combine(
+                {
+                  "itbench.io/ansible-role": "argo",
+                  "itbench.io/inject": "false",
+                  "itbench.io/layer": "orchestration",
+                  "itbench.io/monitor": "true"
+                }
+              )
+            }}
+        name: "{{ itbench_namespace.name }}"
     state: present
+  loop:
+    - labels:
+        "itbench.io/gateway-access": shared
+      name: "{{ helm_release_argo_workflows.namespace }}"
+    - name: "{{ itbench_argo_workflows.namespace }}"
+  loop_control:
+    label: namespace/{{ itbench_namespace.name }}
+    loop_var: itbench_namespace
 
 - name: Import Gateway installation tasks
   ansible.builtin.import_tasks:

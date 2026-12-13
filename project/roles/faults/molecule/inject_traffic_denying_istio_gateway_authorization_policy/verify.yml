@@ -42,3 +42,33 @@
           - "'GET' in faults_authorization_policy.resources[0].spec.rules[0].to[0].operation.methods"
         fail_msg: AuthorizationPolicy does not have correct HTTP methods rule. Fault injection failed.
         success_msg: AuthorizationPolicy has correct HTTP methods rule.
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - '_metadata.fault == {"group": 0, "id": "traffic-denying-istio-gateway-authorization-policy", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _gateway}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _entry.action.type == "created"
+          - _entry.action.paths is ansible.builtin.undefined
+          - _entry.root_cause
+          - _entry.object == _authorization_policy
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _authorization_policy:
+          apiVersion: security.istio.io/v1
+          kind: AuthorizationPolicy
+          name: test-gateway-policy
+          namespace: gateway-authz-test
+        _directory: /tmp/molecule-inject-traffic-denying-istio-gateway-authorization-policy/0-traffic-denying-istio-gateway-authorization-policy
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _gateway:
+          apiVersion: gateway.networking.k8s.io/v1
+          kind: Gateway
+          name: test-gateway
+          namespace: gateway-authz-test
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

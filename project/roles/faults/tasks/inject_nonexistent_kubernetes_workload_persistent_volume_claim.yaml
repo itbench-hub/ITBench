@@ -1,7 +1,22 @@
 ---
-- name: Include fault argument validation tasks
-  ansible.builtin.include_tasks:
-    file: validate_fault_arguments.yaml
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
+
+# The container is chosen once, because the path of the record needs its name.
+- name: Select workload container
+  ansible.builtin.set_fact:
+    faults_target_container: >-
+      {{
+        faults_target_workload.resources[0].spec.template.spec.containers |
+        ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
+      }}
 
 - name: Create PersistentVolumeClaim
   kubernetes.core.k8s:
@@ -11,12 +26,12 @@
       metadata:
         labels: >-
           {{
-            faults_kubernetes_object.metadata.labels |
+            faults_target_workload.resources[0].metadata.labels |
             ansible.builtin.default({}) |
-            ansible.builtin.combine({"app.kubernetes.io/name": faults_kubernetes_object.metadata.name ~ "-data-storage"})
+            ansible.builtin.combine({"app.kubernetes.io/name": faults_target_workload.resources[0].metadata.name ~ "-data-storage"})
           }}
-        name: "{{ faults_kubernetes_object.metadata.name }}-data-storage"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}-data-storage"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         accessModes:
           - ReadWriteOnce
@@ -25,20 +40,39 @@
             storage: 25Mi
         storageClassName: aws-gp2
     state: present
+  register: faults_target_persistent_volume_claim
+
+# The workload only mounts the claim; the claim is the root cause.
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_persistent_volume_claim.result.apiVersion }}"
+        kind: "{{ faults_target_persistent_volume_claim.result.kind }}"
+        name: "{{ faults_target_persistent_volume_claim.result.metadata.name }}"
+        namespace: "{{ faults_target_persistent_volume_claim.result.metadata.namespace }}"
 
 - name: Update workload containers
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_kubernetes_object.apiVersion }}"
-      kind: "{{ faults_kubernetes_object.kind }}"
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
       metadata:
-        name: "{{ faults_kubernetes_object.metadata.name }}"
-        namespace: "{{ faults_kubernetes_object.metadata.namespace }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
       spec:
         template:
           spec:
             containers:
-              - name: "{{ container.name }}"
+              - name: "{{ faults_target_container.name }}"
                 volumeMounts:
                   - mountPath: /data/database
                     name: database
@@ -47,11 +81,26 @@
             volumes:
               - name: database
                 persistentVolumeClaim:
-                  claimName: "{{ faults_kubernetes_object.metadata.name }}-data-storage"
+                  claimName: "{{ faults_target_workload.resources[0].metadata.name }}-data-storage"
     state: patched
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
   vars:
-    container: >-
-      {{
-        faults_kubernetes_object.spec.template.spec.containers |
-        ansible.builtin.random(seed=random_fault_injection_seed)
-      }}
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.template.spec.containers[?(@.name=='{{ faults_target_container.name }}')].volumeMounts"
+          - "$.spec.template.spec.securityContext.fsGroup"
+          - "$.spec.template.spec.volumes"
+      root_cause: false
+      object:
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

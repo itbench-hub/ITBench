@@ -37,7 +37,11 @@
                     traces_store:
                       clickhouse:
                         addresses:
-                          - "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
+                          - >-
+                            {{
+                              fqdn_itbench_clickhouse_database_observability.tcp |
+                              ansible.builtin.urlsplit("netloc")
+                            }}
                         auth:
                           basic:
                             password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
@@ -60,7 +64,7 @@
             envFrom:
               - secretRef:
                   name: "{{ 'clickhouse-user-' ~ itbench_clickhouse_databases.observability.users.agent.name }}"
-            image: "{{ container_image_jaegertracing_jaeger }}"
+            image: "{{ image_jaeger.reference }}"
             mode: deployment
             observability:
               metrics:

@@ -1,0 +1,70 @@
+---
+- name: Verify that fault injection succeeded
+  hosts:
+    - localhost
+  tasks:
+    - name: Retrieve ConfigMaps
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        namespace: degraded-etcd-database-storage-test
+        label_selectors:
+          - app.kubernetes.io/component in (database, storage, processor)
+      register: faults_configmaps
+
+    - name: Validate ConfigMaps were created
+      ansible.builtin.assert:
+        that:
+          - faults_configmaps.resources | length == 3
+        fail_msg: Expected 3 ConfigMaps to be created. Fault injection may have failed.
+        success_msg: ConfigMaps created successfully.
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - '_metadata.fault == {"group": 0, "id": "degraded-etcd-database-storage", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _deployment}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _database_entry.action.type == "created"
+          - _database_entry.action.paths is ansible.builtin.undefined
+          - _database_entry.root_cause
+          - _database_entry.object == _database_config
+          - _storage_entry.action.type == "created"
+          - _storage_entry.action.paths is ansible.builtin.undefined
+          - _storage_entry.root_cause
+          - _storage_entry.object == _storage_config
+          - _offline_entry.action.type == "created"
+          - _offline_entry.action.paths is ansible.builtin.undefined
+          - _offline_entry.root_cause
+          - _offline_entry.object == _offline_config
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _database_config:
+          apiVersion: v1
+          kind: ConfigMap
+          name: test-workload-database-config
+          namespace: degraded-etcd-database-storage-test
+        _database_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _deployment:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: test-workload
+          namespace: degraded-etcd-database-storage-test
+        _directory: /tmp/molecule-inject-degraded-etcd-database-storage/0-degraded-etcd-database-storage
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _offline_config:
+          apiVersion: v1
+          kind: ConfigMap
+          name: test-workload-offline-config
+          namespace: degraded-etcd-database-storage-test
+        _offline_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/3-entry.json') | ansible.builtin.from_json }}"
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"
+        _storage_config:
+          apiVersion: v1
+          kind: ConfigMap
+          name: test-workload-storage-config
+          namespace: degraded-etcd-database-storage-test
+        _storage_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"

@@ -49,6 +49,7 @@ func (b *KubernetesGraphBuilder) Build(state map[string]map[string]any) *model.G
 	b.addMountEdges(g, idx, state)
 	b.addVolumeEdges(g, idx, state)
 	b.addHPAEdges(g, idx, state)
+	b.addPriorityClassEdges(g, idx, state)
 	b.addHTTPRouteEdges(g, idx, state)
 
 	return g
@@ -430,6 +431,23 @@ func (b *KubernetesGraphBuilder) addHPAEdges(g *model.Graph, idx map[lookupKey]s
 			if targetUID, ok := b.lookup(idx, targetKind, node.Namespace, targetName); ok {
 				g.AddEdge(uid, targetUID, "HPA_SCALES")
 			}
+		}
+	}
+}
+
+func (b *KubernetesGraphBuilder) addPriorityClassEdges(g *model.Graph, idx map[lookupKey]string, state map[string]map[string]any) {
+	for uid, node := range g.Nodes {
+		if node.Kind != "Pod" {
+			continue
+		}
+		obj := state[uid]
+		spec, _ := obj["spec"].(map[string]any)
+		className, _ := spec["priorityClassName"].(string)
+		if className == "" {
+			continue
+		}
+		if classUID, ok := b.lookup(idx, "PriorityClass", "", className); ok {
+			g.AddEdge(uid, classUID, "POD_USES_PRIORITY_CLASS")
 		}
 	}
 }
