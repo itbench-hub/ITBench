@@ -25,6 +25,7 @@ For issues and support directly related to the software, it is often best to rea
 | kind | https://github.com/kubernetes-sigs/kind |
 | kOps | https://github.com/kubernetes/kops |
 | kubectl | https://github.com/kubernetes/kubectl |
+| Kustomize | https://github.com/kubernetes-sigs/kustomize |
 | Lefthook | https://github.com/evilmartians/lefthook |
 | Minikube | https://github.com/kubernetes/minikube |
 | mise | https://github.com/jdx/mise |

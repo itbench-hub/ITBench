@@ -12,7 +12,8 @@
       "matchManagers": [
         "ansible",
         "dockerfile",
-        "github-actions"
+        "github-actions",
+        "kustomize"
       ],
       "pinDigests": true
     },
@@ -26,6 +27,7 @@
       "matchFileNames": [
         "components/recorders/**",
         "components/telemetry/**",
+        "inventory/group_vars/all/github_tag.yaml",
         "inventory/group_vars/all/helm_chart.yaml",
         "inventory/group_vars/all/image.yaml"
       ],
@@ -86,7 +88,6 @@
         "components/opentelemetry/collector/**"
       ],
       "matchManagers": [
-        "gomod",
         "ocb"
       ],
       "matchPackageNames": [
@@ -143,7 +144,15 @@
         "/(^|\\/)inventory\\/group_vars\\/all\\/helm_chart\\.yaml$/"
       ],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*url:\\s*\"oci://[^@\"]+@(?<currentDigest>sha256:[a-f0-9]+)\"\\s*\\n\\s*version:\\s*\"(?<currentValue>[^\"]+)\""
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*url:\\s*\"oci://[^@\"]+@(?<currentDigest>sha256:[a-f0-9]+)\"\\s*#\\s*(?<currentValue>[^\\s\"]+)"
+      ],
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|\\/)inventory\\/group_vars\\/all\\/github_tag\\.yaml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*commit:\\s*(?<currentDigest>[a-f0-9]{40})\\s*#\\s*(?<currentValue>v\\S+)"
       ],
       "versioningTemplate": "semver"
     },

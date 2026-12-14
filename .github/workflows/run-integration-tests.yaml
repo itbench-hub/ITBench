@@ -22,6 +22,7 @@ jobs:
       integration-prometheus-recorder: ${{ steps.changes.outputs.integration-prometheus-recorder }}
       integration-topology-writer: ${{ steps.changes.outputs.integration-topology-writer }}
       integration-cli: ${{ steps.changes.outputs.integration-cli }}
+      integration-kustomize: ${{ steps.changes.outputs.integration-kustomize }}
       integration-kops-cli: ${{ steps.changes.outputs.integration-kops-cli }}
       integration-kind: ${{ steps.changes.outputs.integration-kind }}
       integration-minikube: ${{ steps.changes.outputs.integration-minikube }}
@@ -118,6 +119,17 @@ jobs:
         run: mise run test:integration:cli
         working-directory: ./clusters/kops
 
+  itbench-kustomize-overlays:
+    name: ITBench Kustomize Overlay Integration Tests
+    needs: changes
+    if: needs.changes.outputs.integration-kustomize == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - name: Test
+        run: mise run test:integration:kustomize
+
   kind:
     name: Kind Integration Tests
     needs: changes
@@ -183,6 +195,7 @@ jobs:
       - topology-writer
       - itbench-cli
       - itbench-kops-cli
+      - itbench-kustomize-overlays
       - kind
       - minikube
     runs-on: ubuntu-slim

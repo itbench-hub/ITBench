@@ -1,0 +1,27 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# ../upstream is the checkout of the pinned upstream commit. The install task copies this overlay
+# next to it in a temporary directory.
+resources:
+  - ../upstream/kustomize/base
+
+# The base uses the floating redis:alpine tag. This pins the digest the Helm chart used. The digest
+# sits in newTag on purpose: Kustomize ignores newTag when digest is set, and Renovate skips such
+# entries, so only this form is tracked by Renovate.
+images:
+  - name: redis
+    newTag: alpine@sha256:8096655e437712b07503796fb64d81359256cfcff0ab29d95a7da72863786efb
+
+patches:
+  - path: patches/delete-frontend-external.yaml
+  - path: patches/frontend.yaml
+  - path: patches/resources.yaml
+  - path: patches/instrumentation.yaml
+  - path: patches/probes.yaml
+  - path: patches/tracing.yaml
+  # Let every workload schedule onto sandbox nodes and use the default seccomp profile.
+  - path: patches/scheduling.yaml
+    target:
+      kind: Deployment

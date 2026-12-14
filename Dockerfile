@@ -9,6 +9,9 @@ USER 0
 # so the image also runs under an arbitrary uid.
 ENV HOME=/home/itbench
 
+RUN microdnf update -y && \
+    microdnf install git -y
+
 RUN mkdir -p /home/itbench /itbench && \
     chown 1001:0 /home/itbench /itbench && \
     chmod g=u /home/itbench /itbench
