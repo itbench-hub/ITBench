@@ -9,46 +9,47 @@
   vars:
     _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
-# The container is chosen once, because the path of the record needs its name.
-- name: Select workload container
-  ansible.builtin.set_fact:
-    faults_target_container: >-
+- name: Inject fault
+  vars:
+    _target_container: >-
       {{
         faults_target_workload.resources[0].spec.template.spec.containers |
         ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
       }}
-
-- name: Update workload containers
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-      kind: "{{ faults_target_workload.resources[0].kind }}"
-      metadata:
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-      spec:
-        template:
+  block:
+    - name: Update workload containers
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+          kind: "{{ faults_target_workload.resources[0].kind }}"
+          metadata:
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
           spec:
-            containers:
-              - image: quay.io/it-bench/hello-bench-amd64:1.0.0rc1
-                name: "{{ faults_target_container.name }}"
-    state: patched
+            template:
+              spec:
+                containers:
+                  - image: quay.io/it-bench/hello-bench:1.0.0rc{{ _release_candidate }}
+                    name: "{{ _target_container.name }}"
+        state: patched
+      vars:
+        _release_candidate: "{{ 10 | ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection) }}"
 
-- name: Write injection record
-  ansible.builtin.copy:
-    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
-    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
-    mode: "0644"
-  vars:
-    _content:
-      action:
-        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
-        type: modified
-        paths:
-          - "$.spec.template.spec.containers[?(@.name=='{{ faults_target_container.name }}')].image"
-      root_cause: true
-      object:
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+    - name: Write injection record
+      ansible.builtin.copy:
+        content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+        dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+        mode: "0644"
+      vars:
+        _content:
+          action:
+            completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+            type: modified
+            paths:
+              - "$.spec.template.spec.containers[?(@.name=='{{ _target_container.name }}')].image"
+          root_cause: true
+          object:
+            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+            kind: "{{ faults_target_workload.resources[0].kind }}"
+            name: "{{ faults_target_workload.resources[0].metadata.name }}"
+            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
