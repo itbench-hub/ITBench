@@ -17,17 +17,17 @@ spec:
                 rate(
                   traces_span_metrics_duration_milliseconds_bucket{
                     service_name=~"frontend|frontend-proxy",
-                    namespace="[[ applications_opentelemetry_demo_namespace ]]"
+                    exported_namespace="[[ applications_opentelemetry_demo_namespace ]]"
                   }[2m]
                 )
-              ) by(le, service_name, namespace)
+              ) by(le, service_name, exported_namespace)
             )
             > 1500
           for: 3m
           labels:
             severity: critical
           annotations:
-            description: "Latency in service {{ $labels.service_name }} in namespace {{ $labels.namespace }} is above 1500ms (current: {{ $value }}s)"
+            description: "Latency in service {{ $labels.service_name }} in namespace {{ $labels.exported_namespace }} is above 1500ms (current: {{ $value }}s)"
         - alert: HighRequestErrorRate
           expr: |
             sum (
@@ -35,16 +35,16 @@ spec:
                 traces_span_metrics_calls_total{
                   service_name=~"frontend|frontend-proxy",
                   status_code="STATUS_CODE_ERROR",
-                  namespace="[[ applications_opentelemetry_demo_namespace ]]"
+                  exported_namespace="[[ applications_opentelemetry_demo_namespace ]]"
                 }[2m]
               )
-            ) by (service_name, namespace)
+            ) by (service_name, exported_namespace)
             > 0
           for: 3m
           labels:
             severity: critical
           annotations:
-            description: "Request error rate in service {{ $labels.service_name }} in namespace {{ $labels.namespace }} is above 3 (current: {{ $value }})"
+            description: "Request error rate in service {{ $labels.service_name }} in namespace {{ $labels.exported_namespace }} is above 3 (current: {{ $value }})"
     - name: opentelemetrydemo.backend.goldensignal
       rules:
         - alert: HighRequestLatency
@@ -55,17 +55,17 @@ spec:
                 rate(
                   traces_span_metrics_duration_milliseconds_bucket{
                     service_name!~"flagd|load-generator|frontend*",
-                    namespace="[[ applications_opentelemetry_demo_namespace ]]"
+                    exported_namespace="[[ applications_opentelemetry_demo_namespace ]]"
                   }[2m]
                 )
-              ) by(le, service_name, namespace)
+              ) by(le, service_name, exported_namespace)
             )
             > 1500
           for: 3m
           labels:
             severity: critical
           annotations:
-            description: "Latency in service {{ $labels.service_name }} in namespace {{ $labels.namespace }} is above 15000ms (current: {{ $value }}s)"
+            description: "Latency in service {{ $labels.service_name }} in namespace {{ $labels.exported_namespace }} is above 15000ms (current: {{ $value }}s)"
         - alert: HighRequestErrorRate
           expr: |
             sum (
@@ -73,16 +73,16 @@ spec:
                 traces_span_metrics_calls_total{
                   service_name!~"flagd|load-generator|frontend|frontend-proxy",
                   status_code="STATUS_CODE_ERROR",
-                  namespace="[[ applications_opentelemetry_demo_namespace ]]"
+                  exported_namespace="[[ applications_opentelemetry_demo_namespace ]]"
                 }[2m]
               )
-            ) by (service_name, namespace)
+            ) by (service_name, exported_namespace)
             > 0
           for: 3m
           labels:
             severity: critical
           annotations:
-            description: "Request error rate in service {{ $labels.service_name }} in namespace {{ $labels.namespace }} is above 1 (current: {{ $value }})"
+            description: "Request error rate in service {{ $labels.service_name }} in namespace {{ $labels.exported_namespace }} is above 1 (current: {{ $value }})"
     - name: opentelemetrydemo.kafka
       rules:
         - alert: KafkaConsumerGroupInactive
@@ -128,27 +128,27 @@ spec:
                 traces_span_metrics_calls_total{
                   service_name!~"flagd|load-generator|chatbot|mcp",
                   status_code=~"STATUS_CODE_UNSET|STATUS_CODE_OK",
-                  namespace="[[ applications_opentelemetry_demo_namespace ]]"
+                  exported_namespace="[[ applications_opentelemetry_demo_namespace ]]"
                 }[5m]
               )
-            ) by (service_name, namespace)
+            ) by (service_name, exported_namespace)
             == 0
           for: 5m
           labels:
             severity: critical
           annotations:
-            description: "Service {{ $labels.service_name }} in namespace {{ $labels.namespace }} has received no requests"
+            description: "Service {{ $labels.service_name }} in namespace {{ $labels.exported_namespace }} has received no requests"
     - name: opentelemetrydemo.database
       rules:
         - alert: NoDatabaseOperations
           expr: |
-            sum by (service_name, namespace) (
+            sum by (service_name, exported_namespace) (
               rate(
                 traces_span_metrics_calls_total{
                   service_name="accounting",
                   span_name="postgresql",
                   span_kind="SPAN_KIND_CLIENT",
-                  namespace="[[ applications_opentelemetry_demo_namespace ]]"
+                  exported_namespace="[[ applications_opentelemetry_demo_namespace ]]"
                 }[5m]
               )
             ) == 0
@@ -156,4 +156,4 @@ spec:
           labels:
             severity: warning
           annotations:
-            description: "Service {{ $labels.service_name }} in namespace {{ $labels.namespace }} has stopped performing database operations"
+            description: "Service {{ $labels.service_name }} in namespace {{ $labels.exported_namespace }} has stopped performing database operations"
