@@ -1,6 +1,6 @@
-FROM registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733@sha256:aebb7daff686a9f738ef94f0727a933de3280ecece334b0c235bbeffe8824332
+FROM registry.access.redhat.com/ubi10/ubi-minimal:10.3-1797228972@sha256:5d4c239582d5bb9e080ccc7f766330852edd66c3dc43dcb0f7c1d4ab39055b51
 
-COPY --from=ghcr.io/jdx/mise:2026.12.7@sha256:c3f74f2603aebb39f07537398680b099767730ee9cac702948c47a11aeaeeaa0 /usr/local/bin/mise /usr/local/bin/mise
+COPY --from=ghcr.io/jdx/mise:2026.12.8@sha256:bf80a64c1609b73ef4818612a81dc2d5190f60eaf659ea5358d8f836e36ad5ef /usr/local/bin/mise /usr/local/bin/mise
 
 USER 0
 
