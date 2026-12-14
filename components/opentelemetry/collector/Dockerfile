@@ -1,23 +1,12 @@
-FROM registry.access.redhat.com/ubi10/ubi-minimal:10.3-1796161733@sha256:aebb7daff686a9f738ef94f0727a933de3280ecece334b0c235bbeffe8824332 AS certs
-
-FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832@sha256:e43ad9d72e7d2cd8738173e251d4d57fa6bf5cc8834ec9f46ad4a320307a18fa AS builder
-
-ENV CGO_ENABLED=0
+FROM ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-builder:0.167.0@sha256:b855ae259ace5da37c01727cc9644392c8250df2861d8d4376250ce2f3fc54c6 AS builder
 
 WORKDIR /workspace/builder
 
-COPY go.mod go.mod
-COPY go.sum go.sum
-
-RUN go mod download
-
 COPY builder-config.yaml builder-config.yaml
 
-RUN go tool builder --config builder-config.yaml
+RUN ocb --config builder-config.yaml
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
-
-COPY --chmod=555 --from=certs /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/certs/ca-certificates.crt
 
 WORKDIR /
 
