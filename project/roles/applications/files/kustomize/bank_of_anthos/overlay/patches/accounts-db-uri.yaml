@@ -1,0 +1,28 @@
+---
+# Build ACCOUNTS_DB_URI from the credentials in the accounts-db-config Secret, so the user and
+# password are written once. Kubernetes expands $(VAR) in env values only for variables defined
+# earlier in the same env list (not for envFrom or a Secret's contents), so the two credentials
+# are listed first. A JSON 6902 "add" to env/- appends in the order written. Applied to contacts
+# and userservice, the only services that read the URI, each with a single container. The
+# integration test checks the resulting order.
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: POSTGRES_USER
+    valueFrom:
+      secretKeyRef:
+        key: POSTGRES_USER
+        name: accounts-db-config
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: POSTGRES_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        key: POSTGRES_PASSWORD
+        name: accounts-db-config
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ACCOUNTS_DB_URI
+    value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@accounts-db:5432/accounts-db

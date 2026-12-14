@@ -9,13 +9,15 @@
         namespace: "{{ applications_microservices_demo_namespace }}"
     state: present
 
-- name: Create RoleBinding for access to anyuid SecurityContextConstraint
+# NOTE: Each service runs as its own ServiceAccount (created by the upstream base). redis-cart sets
+#       no serviceAccountName and runs as default.
+- name: Create RoleBindings for access to anyuid SecurityContextConstraint
   kubernetes.core.k8s:
     resource_definition:
       apiVersion: rbac.authorization.k8s.io/v1
       kind: RoleBinding
       metadata:
-        name: online-boutique-scc
+        name: "online-boutique-scc-{{ service_account }}"
         namespace: "{{ applications_microservices_demo_namespace }}"
       roleRef:
         apiGroup: rbac.authorization.k8s.io
@@ -23,65 +25,39 @@
         name: system:openshift:scc:anyuid
       subjects:
         - kind: ServiceAccount
-          name: default
+          name: "{{ service_account }}"
           namespace: "{{ applications_microservices_demo_namespace }}"
     state: present
+  loop:
+    - adservice
+    - cartservice
+    - checkoutservice
+    - currencyservice
+    - default
+    - emailservice
+    - frontend
+    - loadgenerator
+    - paymentservice
+    - productcatalogservice
+    - recommendationservice
+    - shippingservice
+  loop_control:
+    label: serviceaccount/{{ service_account }}
+    loop_var: service_account
   when:
     - applications_cluster.platform == "openshift"
 
-- name: Install Microservices Demo (Online Boutique)
-  kubernetes.core.helm:
-    chart_ref: "{{ helm_chart_microservices_demo.url }}"
-    release_name: "{{ helm_release_microservices_demo.name }}"
-    release_namespace: "{{ applications_microservices_demo_namespace }}"
-    release_state: present
-    release_values:
-      seccompProfile:
-        enable: true
-      serviceAccounts:
-        create: false
-    timeout: 10m0s
-    wait: false
-
-- name: Retrieve all Deployments
-  kubernetes.core.k8s_info:
-    api_version: apps/v1
-    kind: Deployment
-    namespace: "{{ applications_microservices_demo_namespace }}"
-  register: applications_microservices_demo_deployments
-
-- name: Patch Deployments with sandbox tolerations
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: "{{ item.metadata.name }}"
-        namespace: "{{ item.metadata.namespace }}"
-      spec:
-        template:
-          spec:
-            tolerations:
-              - effect: NoSchedule
-                key: itbench.io/sandbox
-                operator: Equal
-                value: "true"
-    state: patched
-    wait: true
-    wait_condition:
-      status: "True"
-      type: Available
-  loop: "{{ applications_microservices_demo_deployments.resources }}"
-  loop_control:
-    label: "deployment/{{ item.metadata.name }}"
-
+# NOTE: The Instrumentation is created before the workloads. The OpenTelemetry operator injects the
+#       agent when a pod is created, and the overlay annotates the pods from the start.
+# NOTE: The name online-boutique is also written in the overlay's annotations and collector address
+#       (files/kustomize/microservices_demo/overlay/patches), which cannot read Ansible variables.
 - name: Deploy OpenTelemetry AutoInstrumentation for Microservices Demo
   kubernetes.core.k8s:
     resource_definition:
       apiVersion: opentelemetry.io/v1alpha1
       kind: Instrumentation
       metadata:
-        name: "{{ helm_release_microservices_demo.name }}"
+        name: online-boutique
         namespace: "{{ applications_microservices_demo_namespace }}"
       spec:
         java:
@@ -96,7 +72,7 @@
   vars:
     otel_env_vars:
       - name: OTEL_COLLECTOR_NAME
-        value: "{{ helm_release_microservices_demo.name ~ '-collector' }}"
+        value: online-boutique-collector
       - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
         value: "http://$(OTEL_COLLECTOR_NAME):4318/v1/logs"
       - name: OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
@@ -117,6 +93,54 @@
             apiVersion: v1
             fieldPath: "metadata.labels['app']"
 
+# The customization of the upstream manifests lives in
+# files/kustomize/microservices_demo/overlay. Upstream ships a real kustomize/base, so the overlay
+# references it directly from the checkout, which sits next to the overlay in a temporary directory.
+- name: Install Microservices Demo (Online Boutique)
+  block:
+    - name: Create temporary directory for install files
+      ansible.builtin.tempfile:
+        prefix: onlineboutique
+        state: directory
+      register: applications_microservices_demo_install_directory
+
+    - name: Fetch upstream Microservices Demo
+      ansible.builtin.git:
+        dest: "{{ [applications_microservices_demo_install_directory.path, 'upstream'] | ansible.builtin.path_join }}"
+        repo: "{{ github_tag_microservices_demo.url }}"
+        version: "{{ github_tag_microservices_demo.commit }}"
+
+    - name: Copy the Kustomize overlay next to the checkout
+      ansible.builtin.copy:
+        dest: "{{ [applications_microservices_demo_install_directory.path, 'overlay'] | ansible.builtin.path_join }}"
+        mode: preserve
+        src: "{{ [role_path, 'files', 'kustomize', 'microservices_demo', 'overlay'] | ansible.builtin.path_join }}/"
+
+    # NOTE: The module is not asked to wait, because it creates and waits on resources one at a time.
+    #       The load generator's init container needs the frontend, which needs the product catalog,
+    #       so waiting on the load generator before the later Deployments exist never finishes.
+    - name: Install Microservices Demo (Online Boutique)
+      kubernetes.core.k8s:
+        namespace: "{{ applications_microservices_demo_namespace }}"
+        resource_definition: "{{ query('kubernetes.core.kustomize', binary_path=mise_kustomize_path, dir=_rendered_directory) }}"
+        state: present
+      vars:
+        _rendered_directory: "{{ [applications_microservices_demo_install_directory.path, 'overlay'] | ansible.builtin.path_join }}"
+
+    - name: Wait for Microservices Demo workload Pods to become available
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: "{{ applications_microservices_demo_namespace }}"
+        wait: true
+        wait_timeout: 600
+
+  always:
+    - name: Delete the temporary directory
+      ansible.builtin.file:
+        path: "{{ applications_microservices_demo_install_directory.path }}"
+        state: absent
+
 - name: Deploy OpenTelemetry Collector for Microservices Demo
   kubernetes.core.k8s:
     resource_definition:
@@ -126,7 +150,7 @@
         labels:
           "itbench.io/ansible-role": applications
           "itbench.io/layer": applications
-        name: "{{ helm_release_microservices_demo.name }}"
+        name: online-boutique
         namespace: "{{ applications_microservices_demo_namespace }}"
       spec:
         config:
@@ -204,106 +228,6 @@
       reason: Reconciled
       status: "True"
       type: Ready
-
-- name: Annotate Microservices Demo services to instrument OpenTelemetry
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: "{{ deployment.name }}"
-        namespace: "{{ applications_microservices_demo_namespace }}"
-      spec:
-        template:
-          metadata:
-            annotations: >-
-              {{ {instrumentation_key: instrumentation_value} }}
-          spec:
-            containers:
-              - name: server
-                # The agents slow these services enough to miss the chart's 1s probe timeout.
-                livenessProbe:
-                  failureThreshold: 6
-                  timeoutSeconds: 5
-                readinessProbe:
-                  timeoutSeconds: 5
-    state: patched
-    wait: true
-    wait_condition:
-      status: "True"
-      type: Available
-  loop:
-    - name: adservice
-      language: java
-    - name: currencyservice
-      language: nodejs
-    - name: emailservice
-      language: python
-    - name: paymentservice
-      language: nodejs
-    - name: recommendationservice
-      language: python
-  loop_control:
-    label: deployment/{{ deployment.name }}
-    loop_var: deployment
-  vars:
-    instrumentation_key: "instrumentation.opentelemetry.io/inject-{{ deployment.language }}"
-    instrumentation_value: "{{ helm_release_microservices_demo.name }}/{{ applications_microservices_demo_namespace }}"
-
-# checkoutservice, frontend and productcatalogservice trace natively over OTLP gRPC. The chart only
-# sets these variables when its own Google Cloud collector is enabled, so set them here.
-# shippingservice has no native tracing and is left uninstrumented, since the Go agent needs a
-# privileged sidecar and fails on some of these binaries.
-
-- name: Enable built-in OpenTelemetry tracing for Microservices Demo Go services
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: "{{ deployment.name }}"
-        namespace: "{{ applications_microservices_demo_namespace }}"
-      spec:
-        template:
-          spec:
-            containers:
-              - name: server
-                env:
-                  - name: COLLECTOR_SERVICE_ADDR
-                    value: "{{ helm_release_microservices_demo.name ~ '-collector:4317' }}"
-                  - name: ENABLE_TRACING
-                    value: "1"
-                  - name: OTEL_SERVICE_NAME
-                    valueFrom:
-                      fieldRef:
-                        apiVersion: v1
-                        fieldPath: "metadata.labels['app']"
-                  # Without these the spans carry only a service name, and "frontend" is also used by
-                  # Bank of Anthos and the OpenTelemetry Demo.
-                  - name: K8S_NAMESPACE_NAME
-                    valueFrom:
-                      fieldRef:
-                        apiVersion: v1
-                        fieldPath: metadata.namespace
-                  - name: K8S_POD_NAME
-                    valueFrom:
-                      fieldRef:
-                        apiVersion: v1
-                        fieldPath: metadata.name
-                  - name: OTEL_RESOURCE_ATTRIBUTES
-                    value: "k8s.namespace.name=$(K8S_NAMESPACE_NAME),k8s.pod.name=$(K8S_POD_NAME)"
-    state: patched
-    wait: true
-    wait_condition:
-      status: "True"
-      type: Available
-  loop:
-    - name: checkoutservice
-    - name: frontend
-    - name: productcatalogservice
-  loop_control:
-    label: deployment/{{ deployment.name }}
-    loop_var: deployment
 
 - name: Create Common PrometheusRules
   kubernetes.core.k8s:

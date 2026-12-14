@@ -1,0 +1,40 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# ../base is generated at deploy time by build_base.py from the pinned upstream checkout.
+resources:
+  - ../base
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+secretGenerator:
+  - name: accounts-db-config
+    envs:
+      - secrets/accounts-db-config.env
+  - name: demo-data-config
+    envs:
+      - secrets/demo-data-config.env
+  - name: ledger-db-config
+    envs:
+      - secrets/ledger-db-config.env
+
+patches:
+  - path: patches/delete-config-maps.yaml
+  - path: patches/secret-references.yaml
+  - path: patches/disable-telemetry.yaml
+  - path: patches/instrumentation.yaml
+  - path: patches/accounts-db-uri.yaml
+    target:
+      kind: Deployment
+      name: contacts|userservice
+  - path: patches/python-services.yaml
+  - path: patches/service-account.yaml
+  # Run every workload as the bank-of-anthos ServiceAccount and let it schedule onto sandbox nodes.
+  - path: patches/scheduling.yaml
+    target:
+      kind: Deployment
+  - path: patches/scheduling.yaml
+    target:
+      kind: StatefulSet

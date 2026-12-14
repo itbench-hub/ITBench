@@ -91,7 +91,8 @@ molecule_environment=(
 image_workflows=(.github/workflows/_build-image.yaml .github/workflows/_build-component-images.yaml)
 
 # run-unit-tests.yaml
-emit unit-cli src tests library "${python_dependencies[@]}" "${mise_base[@]}"
+emit unit-cli src tests library project/roles/applications/files/kustomize/bank_of_anthos/build_base.py \
+  "${python_dependencies[@]}" "${mise_base[@]}"
 emit unit-kops-cli clusters/kops "${mise_base[@]}"
 
 # run-integration-tests.yaml
@@ -101,6 +102,10 @@ emit integration-topology-writer components/telemetry/topology "${mise_base[@]}"
 emit integration-cli src tests/integration/cli "${integration_conftest[@]}" \
   clusters/kind "${ansible_environment[@]}" "${python_dependencies[@]}" \
   "${mise_base[@]}"
+# Renders the overlays against the pinned upstream commits; needs no cluster.
+emit integration-kustomize src tests/integration/kustomize "${integration_conftest[@]}" \
+  project/roles/applications/files/kustomize inventory/group_vars/all/github_tag.yaml \
+  "${python_dependencies[@]}" "${mise_base[@]}"
 emit integration-kops-cli clusters/kops "${mise_base[@]}"
 emit integration-kind clusters/kind src "${python_dependencies[@]}" "${mise_base[@]}"
 emit integration-minikube clusters/minikube src "${python_dependencies[@]}" "${mise_base[@]}"

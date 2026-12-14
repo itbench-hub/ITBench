@@ -213,7 +213,7 @@ func TestTopologyWriterIntegration(t *testing.T) {
 					"uid":       "uid-secret-1",
 				},
 				"data": map[string]any{
-					"password": "SUPER_SECRET_VALUE",
+					"password": "SUPER_SECRET_VALUE", // pragma: allowlist secret
 				},
 			},
 		},

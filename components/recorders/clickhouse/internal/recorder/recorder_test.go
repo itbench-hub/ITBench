@@ -95,7 +95,7 @@ func seedDB(addr, password string) *sql.DB {
 	return ch.OpenDB(&ch.Options{
 		Protocol: ch.Native,
 		Addr:     []string{addr},
-		Auth: ch.Auth{
+		Auth: ch.Auth{ // pragma: allowlist secret
 			Database: "default",
 			Username: "default",
 			Password: password,

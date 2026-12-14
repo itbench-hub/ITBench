@@ -1,0 +1,14 @@
+---
+# Applied to every Deployment (see the target in kustomization.yaml). The base sets a pod
+# securityContext on every Deployment but no seccompProfile, which the Helm install enabled.
+- op: add
+  path: /spec/template/spec/securityContext/seccompProfile
+  value:
+    type: RuntimeDefault
+- op: add
+  path: /spec/template/spec/tolerations
+  value:
+    - effect: NoSchedule
+      key: itbench.io/sandbox
+      operator: Equal
+      value: "true"

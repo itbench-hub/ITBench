@@ -1,0 +1,74 @@
+---
+# The root filesystem is read-only with only /tmp writable, and gunicorn writes its control socket
+# under $HOME (/) otherwise, which logs "[Errno 30] Read-only file system: '/.gunicorn'".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: contacts
+spec:
+  template:
+    spec:
+      containers:
+        - name: contacts
+          env:
+            - name: XDG_RUNTIME_DIR
+              value: /tmp
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  template:
+    spec:
+      containers:
+        - name: front
+          env:
+            - name: XDG_RUNTIME_DIR
+              value: /tmp
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: userservice
+spec:
+  template:
+    spec:
+      containers:
+        - name: userservice
+          env:
+            - name: XDG_RUNTIME_DIR
+              value: /tmp
+---
+# The agents add memory to the Python services. contacts was OOMKilled (exit 137) after about 27
+# minutes with the upstream 128Mi limit, at 117Mi shortly after a restart. frontend has the same
+# limit and agent. userservice already has 256Mi upstream.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: contacts
+spec:
+  template:
+    spec:
+      containers:
+        - name: contacts
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  template:
+    spec:
+      containers:
+        - name: front
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              memory: 128Mi

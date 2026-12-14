@@ -1,14 +1,4 @@
 ---
-- name: Create ServiceAccount for access to anyuid SecurityContextConstraint
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: v1
-      kind: ServiceAccount
-      metadata:
-        name: bank-of-anthos
-        namespace: "{{ applications_bank_of_anthos_namespace }}"
-    state: present
-
 - name: Create RoleBinding for access to anyuid SecurityContextConstraint
   kubernetes.core.k8s:
     resource_definition:
@@ -29,158 +19,8 @@
   when:
     - applications_cluster.platform == "openshift"
 
-- name: Install Bank of Anthos
-  block:
-    - name: Create temporary directory for install files
-      ansible.builtin.tempfile:
-        prefix: boa
-        state: directory
-      register: applications_bank_of_anthos_install_directory
-
-    - name: Download release tarball
-      ansible.builtin.get_url:
-        decompress: false
-        dest: "{{ [applications_bank_of_anthos_install_directory.path, 'boa-manifests.zip'] | ansible.builtin.path_join }}"
-        mode: "0644"
-        url: "{{ github_release_bank_of_anthos.zipball.url }}"
-      register: applications_bank_of_anthos_zipball
-
-    - name: Extract release tarball
-      ansible.builtin.unarchive:
-        dest: "{{ applications_bank_of_anthos_install_directory.path }}"
-        list_files: true
-        src: "{{ applications_bank_of_anthos_zipball.dest }}"
-      register: applications_bank_of_anthos_zipball_contents
-
-    # NOTE: Upstream ships the credentials as ConfigMaps. They are rewritten to Secrets of the
-    #       same name (data -> stringData) and every reference to them is switched to match.
-    #       Tracing and metrics are exported to Google Cloud by default and crash on start-up
-    #       without GCP credentials, so they are disabled in favour of OpenTelemetry
-    #       auto-instrumentation.
-    # NOTE: The (?m) flag is required for ^ to match at the start of each line.
-
-    - name: Install Bank of Anthos
-      kubernetes.core.k8s:
-        namespace: "{{ applications_bank_of_anthos_namespace }}"
-        resource_definition: >-
-          {{
-            query(
-              "ansible.builtin.file",
-              *(query("ansible.builtin.fileglob", manifest_paths))
-            ) |
-            map(
-              "ansible.builtin.regex_replace",
-              "(?m)^kind: ConfigMap\n(metadata:\n  name: demo-data-config\n)data:",
-              "kind: Secret\n\1stringData:"
-            ) |
-            map(
-              "ansible.builtin.regex_replace",
-              "(?m)^data:(\n(?:  .+\n)+)kind: ConfigMap\n(metadata:\n(?:  .+\n)*?  name: (?:accounts-db-config|demo-data-config|ledger-db-config)\n)",
-              "stringData:\1kind: Secret\n\2"
-            ) |
-            map(
-              "ansible.builtin.regex_replace",
-              "configMapKeyRef:(\n\s+key: \w+\n\s+name: demo-data-config\n)",
-              "secretKeyRef:\1"
-            ) |
-            map(
-              "ansible.builtin.regex_replace",
-              "configMapRef:(\n\s+name: (?:accounts-db-config|demo-data-config|ledger-db-config)\n)",
-              "secretRef:\1"
-            ) |
-            map(
-              "ansible.builtin.regex_replace",
-              '(name: ENABLE_(?:METRICS|TRACING)\n\s+value: )"true"',
-              '\1"false"'
-            ) |
-            map("ansible.builtin.from_yaml_all") |
-            ansible.builtin.flatten(1) |
-            ansible.builtin.unique
-          }}
-        state: present
-      vars:
-        manifest_paths: >-
-          {{
-            [
-              applications_bank_of_anthos_install_directory.path,
-              applications_bank_of_anthos_zipball_contents.files[0],
-              "kubernetes-manifests",
-              "*.yaml"
-            ] |
-            ansible.builtin.path_join
-          }}
-
-  always:
-    - name: Delete the temporary directory
-      ansible.builtin.file:
-        path: "{{ applications_bank_of_anthos_install_directory.path }}"
-        state: absent
-
-- name: Retrieve all StatefulSets
-  kubernetes.core.k8s_info:
-    api_version: apps/v1
-    kind: StatefulSet
-    namespace: "{{ applications_bank_of_anthos_namespace }}"
-  register: applications_bank_of_anthos_statefulsets
-
-- name: Patch StatefulSets with sandbox tolerations
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: apps/v1
-      kind: StatefulSet
-      metadata:
-        name: "{{ statefulset.metadata.name }}"
-        namespace: "{{ statefulset.metadata.namespace }}"
-      spec:
-        template:
-          spec:
-            serviceAccountName: bank-of-anthos
-            tolerations:
-              - effect: NoSchedule
-                key: itbench.io/sandbox
-                operator: Equal
-                value: "true"
-    state: patched
-    wait: true
-  loop: "{{ applications_bank_of_anthos_statefulsets.resources }}"
-  loop_control:
-    label: statefulset/{{ statefulset.metadata.name }}
-    loop_var: statefulset
-
-- name: Retrieve all Deployments
-  kubernetes.core.k8s_info:
-    api_version: apps/v1
-    kind: Deployment
-    namespace: "{{ applications_bank_of_anthos_namespace }}"
-  register: applications_bank_of_anthos_deployments
-
-- name: Patch Deployments with sandbox tolerations
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: "{{ deployment.metadata.name }}"
-        namespace: "{{ deployment.metadata.namespace }}"
-      spec:
-        template:
-          spec:
-            serviceAccountName: bank-of-anthos
-            tolerations:
-              - effect: NoSchedule
-                key: itbench.io/sandbox
-                operator: Equal
-                value: "true"
-    state: patched
-    wait: true
-    wait_condition:
-      status: "True"
-      type: Available
-  loop: "{{ applications_bank_of_anthos_deployments.resources }}"
-  loop_control:
-    label: deployment/{{ deployment.metadata.name }}
-    loop_var: deployment
-
+# NOTE: The Instrumentation is created before the workloads. The OpenTelemetry operator injects the
+#       agent when a pod is created, and the overlay annotates the pods from the start.
 - name: Deploy OpenTelemetry AutoInstrumentation for Bank of Anthos
   kubernetes.core.k8s:
     resource_definition:
@@ -222,6 +62,109 @@
             fieldPath: "metadata.labels['app']"
       - name: OTEL_TRACES_EXPORTER
         value: otlp
+
+# The customization of the upstream manifests lives in
+# files/kustomize/bank_of_anthos/overlay. Upstream's kubernetes-manifests/ is rendered output with
+# shared objects repeated across files, so build_base.py first collapses it into a base that
+# Kustomize accepts. Kustomize refuses resources outside the directory of the kustomization.yaml,
+# so the base and the overlay are placed side by side in one temporary directory.
+- name: Install Bank of Anthos
+  block:
+    - name: Create temporary directory for install files
+      ansible.builtin.tempfile:
+        prefix: boa
+        state: directory
+      register: applications_bank_of_anthos_install_directory
+
+    - name: Fetch upstream Bank of Anthos
+      ansible.builtin.git:
+        dest: "{{ [applications_bank_of_anthos_install_directory.path, 'upstream'] | ansible.builtin.path_join }}"
+        repo: "{{ github_tag_bank_of_anthos.url }}"
+        version: "{{ github_tag_bank_of_anthos.commit }}"
+
+    - name: Build the Kustomize base from the upstream manifests
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ [role_path, 'files', 'kustomize', 'bank_of_anthos', 'build_base.py'] | ansible.builtin.path_join }}"
+          - "{{ [applications_bank_of_anthos_install_directory.path, 'upstream', 'kubernetes-manifests'] | ansible.builtin.path_join }}"
+          - "{{ [applications_bank_of_anthos_install_directory.path, 'base'] | ansible.builtin.path_join }}"
+      changed_when: true
+
+    - name: Copy the Kustomize overlay next to the base
+      ansible.builtin.copy:
+        dest: "{{ [applications_bank_of_anthos_install_directory.path, 'overlay'] | ansible.builtin.path_join }}"
+        mode: preserve
+        src: "{{ [role_path, 'files', 'kustomize', 'bank_of_anthos', 'overlay'] | ansible.builtin.path_join }}/"
+
+    # The passwords in overlay/secrets/*.env are placeholders that keep the overlay renderable on its
+    # own. They are replaced in this temporary copy with passwords derived from the password seed.
+    # The demo login password stays as it is: the demo user is loaded with a fixed hash of it.
+    - name: Set the database passwords in the Kustomize overlay
+      ansible.builtin.lineinfile:
+        line: "{{ item.key }}={{ item.password }}"
+        mode: "0600"
+        path: "{{ [applications_bank_of_anthos_install_directory.path, 'overlay', 'secrets', item.file] | ansible.builtin.path_join }}"
+        regexp: "^{{ item.key }}="
+      loop:
+        - file: accounts-db-config.env
+          key: POSTGRES_PASSWORD # pragma: allowlist secret
+          password: "{{ _accounts_database_password }}" # pragma: allowlist secret
+        - file: ledger-db-config.env
+          key: POSTGRES_PASSWORD # pragma: allowlist secret
+          password: "{{ _ledger_database_password }}" # pragma: allowlist secret
+        - file: ledger-db-config.env
+          key: SPRING_DATASOURCE_PASSWORD # pragma: allowlist secret
+          password: "{{ _ledger_database_password }}" # pragma: allowlist secret
+      loop_control:
+        label: "{{ item.file }}/{{ item.key }}"
+      no_log: true
+      vars:
+        _accounts_database_password: >- # pragma: allowlist secret
+          {{
+            lookup(
+              "ansible.builtin.password",
+              "/dev/null",
+              chars=["ascii_letters", "digits"],
+              length=32,
+              seed=itbench_randomizer_seeds.password_generation ~ "boa_accounts"
+            )
+          }}
+        _ledger_database_password: >- # pragma: allowlist secret
+          {{
+            lookup(
+              "ansible.builtin.password",
+              "/dev/null",
+              chars=["ascii_letters", "digits"],
+              length=32,
+              seed=itbench_randomizer_seeds.password_generation ~ "boa_ledger"
+            )
+          }}
+
+    # NOTE: The module is not asked to wait, because it creates and waits on resources one at a time.
+    #       The services depend on the databases, so waiting on one resource before the rest exist
+    #       can deadlock.
+    - name: Install Bank of Anthos
+      kubernetes.core.k8s:
+        namespace: "{{ applications_bank_of_anthos_namespace }}"
+        resource_definition: "{{ query('kubernetes.core.kustomize', binary_path=mise_kustomize_path, dir=_rendered_directory) }}"
+        state: present
+      vars:
+        _rendered_directory: "{{ [applications_bank_of_anthos_install_directory.path, 'overlay'] | ansible.builtin.path_join }}"
+
+    - name: Wait for Bank of Anthos workload Pods to become ready
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: "{{ applications_bank_of_anthos_namespace }}"
+        wait: true
+        wait_timeout: 600
+
+  always:
+    - name: Delete the temporary directory
+      ansible.builtin.file:
+        path: "{{ applications_bank_of_anthos_install_directory.path }}"
+        state: absent
 
 - name: Deploy OpenTelemetry Collector for Bank of Anthos
   kubernetes.core.k8s:
@@ -349,117 +292,6 @@
       reason: Reconciled
       status: "True"
       type: Ready
-
-- name: Annotate Bank of Anthos services to instrument OpenTelemetry
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: "{{ deployment.name }}"
-        namespace: "{{ applications_bank_of_anthos_namespace }}"
-      spec:
-        template:
-          metadata:
-            annotations: "{{ {instrumentation_key: instrumentation_value} }}"
-    state: patched
-    wait: true
-    wait_condition:
-      status: "True"
-      type: Available
-  loop:
-    - name: contacts
-      language: python
-    - name: balancereader
-      language: java
-    - name: frontend
-      language: python
-    - name: ledgerwriter
-      language: java
-    - name: transactionhistory
-      language: java
-    - name: userservice
-      language: python
-  loop_control:
-    label: deployment/{{ deployment.name }}
-    loop_var: deployment
-  vars:
-    instrumentation_key: >-
-      {{
-        "instrumentation.opentelemetry.io/inject-%s" |
-        ansible.builtin.format(deployment.language)
-      }}
-    instrumentation_value: "{{ applications_bank_of_anthos_namespace ~ '/bank-of-anthos' }}"
-
-# The root filesystem is read-only with only /tmp writable, and gunicorn writes its control socket under
-# $HOME (/) otherwise, which logs "[Errno 30] Read-only file system: '/.gunicorn'".
-
-- name: Move the gunicorn control socket to the writable /tmp
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: "{{ deployment.name }}"
-        namespace: "{{ applications_bank_of_anthos_namespace }}"
-      spec:
-        template:
-          spec:
-            containers:
-              - name: "{{ deployment.container }}"
-                env:
-                  - name: XDG_RUNTIME_DIR
-                    value: /tmp
-    state: patched
-    wait: true
-    wait_condition:
-      status: "True"
-      type: Available
-  loop:
-    - name: contacts
-      container: contacts
-    - name: frontend
-      container: front
-    - name: userservice
-      container: userservice
-  loop_control:
-    label: deployment/{{ deployment.name }}
-    loop_var: deployment
-
-# The agents add memory to the Python services. contacts was OOMKilled (exit 137) after about 27 minutes
-# with the chart's 128Mi limit, at 117Mi shortly after a restart. frontend has the same limit and agent.
-
-- name: Raise the memory of the instrumented Bank of Anthos Python services
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: "{{ deployment.name }}"
-        namespace: "{{ applications_bank_of_anthos_namespace }}"
-      spec:
-        template:
-          spec:
-            containers:
-              - name: "{{ deployment.container }}"
-                resources:
-                  limits:
-                    memory: 256Mi
-                  requests:
-                    memory: 128Mi
-    state: patched
-    wait: true
-    wait_condition:
-      status: "True"
-      type: Available
-  loop:
-    - name: contacts
-      container: contacts
-    - name: frontend
-      container: front
-  loop_control:
-    label: deployment/{{ deployment.name }}
-    loop_var: deployment
 
 - name: Create Common PrometheusRules
   kubernetes.core.k8s:

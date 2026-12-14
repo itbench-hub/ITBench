@@ -69,7 +69,7 @@ func NewTopologyWriter(conn driver.Conn, minStartTS time.Time, pollInterval time
 func OpenConnection(ctx context.Context, addr, username, password, database string) (driver.Conn, error) {
 	conn, err := clickhouse.Open(&clickhouse.Options{
 		Addr: []string{addr},
-		Auth: clickhouse.Auth{
+		Auth: clickhouse.Auth{ // pragma: allowlist secret
 			Database: database,
 			Username: username,
 			Password: password,
