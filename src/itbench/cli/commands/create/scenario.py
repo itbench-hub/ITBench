@@ -2,7 +2,6 @@
 
 import sys
 
-from pathlib import Path
 from typing import Any
 
 import click
@@ -43,16 +42,6 @@ _KIND_TO_CONSTRUCTOR = {
     "Service": lambda name, ns: KubernetesService(name=name, namespace=ns),
     "StatefulSet": lambda name, ns: KubernetesWorkload(kind="StatefulSet", name=name, namespace=ns),
 }
-
-
-def _get_next_index(scenarios_dir: Path) -> int:
-    """Return the next sequential integer ID for a new scenario directory."""
-    if not scenarios_dir.exists():
-        return 1
-
-    indices = [int(d.name) for d in scenarios_dir.iterdir() if d.is_dir() and d.name.isdigit()]
-
-    return max(indices, default=0) + 1
 
 
 def _ask_target(fault_id: str) -> FaultTarget | None:
@@ -202,16 +191,9 @@ def create_scenario_command() -> None:
         exclude={"environment": {"applications": {"__all__": {"enabled"}}}},
     )
 
-    scenarios_dir = repository.scenarios
-    next_id = _get_next_index(scenarios_dir)
-    scenario_dir = scenarios_dir / str(next_id)
-    scenario_dir.mkdir(parents=True, exist_ok=True)
-
-    scenario_path = scenario_dir / "scenario.yaml"
     header = "# yaml-language-server: $schema=../../../schemas/json/library/scenario.json\n"
-    scenario_path.write_text(
-        f"{header}{yaml.dump(scenario_dict, sort_keys=False, explicit_start=True, allow_unicode=True)}",
-        encoding="utf-8",
+    scenario_id, scenario_path = repository.add_scenario(
+        f"{header}{yaml.dump(scenario_dict, sort_keys=False, explicit_start=True, allow_unicode=True)}"
     )
     console.print(f"\n[green]Created scenario → {scenario_path}[/green]")
 
@@ -253,9 +235,7 @@ def create_scenario_command() -> None:
             is_adding_vars = add_var
 
         if extra_vars:
-            extra_variables_path = scenario_dir / "extra_variables.yaml"
-            extra_variables_path.write_text(
-                yaml.dump(extra_vars, sort_keys=True, explicit_start=True, allow_unicode=True),
-                encoding="utf-8",
+            extra_variables_path = repository.add_scenario_extra_variables(
+                scenario_id, yaml.dump(extra_vars, sort_keys=True, explicit_start=True, allow_unicode=True)
             )
             console.print(f"[green]Written extra variables → {extra_variables_path}[/green]")

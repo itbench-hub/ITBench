@@ -1,5 +1,7 @@
 """Tests for the inject faults CLI command."""
 
+import uuid
+
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -9,7 +11,7 @@ import yaml
 from click.testing import CliRunner
 
 from itbench.cli.commands.inject.faults import inject_faults
-from itbench.paths import ITBenchRepository
+from itbench.paths import ITBenchRepository, workspace
 from itbench.utils.runner import PlaybookError
 
 
@@ -60,6 +62,40 @@ def test_inject_faults_injects_every_group(tmp_path: Path) -> None:
         assert call_.kwargs["playbook"] == "manage_faults.yaml"
         assert call_.kwargs["tags"] == ["inject_faults"]
         assert call_.kwargs["kubeconfig"] == "/kube.conf"
+
+
+def test_inject_faults_injects_into_the_selected_trial(tmp_path: Path) -> None:
+    repo = _write_scenario(tmp_path, 5, fault_groups=2)
+    run_id = uuid.uuid4()
+
+    with (
+        patch("itbench.cli.commands.inject.faults.repository", repo),
+        patch("itbench.cli.commands.inject.faults.run_playbook") as mock_run,
+    ):
+        mock_run.return_value = MagicMock()
+        result = CliRunner().invoke(
+            inject_faults,
+            ["--run", str(run_id), "--scenario", "5", "--trial", "3", "--kubeconfig", "/kube.conf"],
+        )
+
+    assert result.exit_code == 0
+    assert [c.kwargs["trial"] for c in mock_run.call_args_list] == [workspace.run(run_id, 5).trial(3)] * 2
+
+
+def test_inject_faults_reads_the_trial_from_the_environment(tmp_path: Path) -> None:
+    repo = _write_scenario(tmp_path, 5, fault_groups=1)
+    run_id = uuid.uuid4()
+    env = {"ITBENCH_RUN_ID": str(run_id), "ITBENCH_SCENARIO": "5", "ITBENCH_TRIAL": "2", "KUBECONFIG": "/kube.conf"}
+
+    with (
+        patch("itbench.cli.commands.inject.faults.repository", repo),
+        patch("itbench.cli.commands.inject.faults.run_playbook") as mock_run,
+    ):
+        mock_run.return_value = MagicMock()
+        result = CliRunner().invoke(inject_faults, [], env=env)
+
+    assert result.exit_code == 0
+    assert mock_run.call_args.kwargs["trial"] == workspace.run(run_id, 5).trial(2)
 
 
 def test_inject_faults_defaults_missing_wait_for(tmp_path: Path) -> None:

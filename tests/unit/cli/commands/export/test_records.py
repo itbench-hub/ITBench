@@ -8,13 +8,8 @@ import pytest
 from click.testing import CliRunner
 
 from itbench.cli.commands.export.records import export_records
+from itbench.paths import workspace
 from itbench.utils.runner import PlaybookError
-
-
-@pytest.fixture(autouse=True)
-def _run_in_tmp_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the ``.itbench/runs`` artifacts written by the command out of the working tree."""
-    monkeypatch.chdir(tmp_path)
 
 
 def test_export_records_success() -> None:
@@ -35,6 +30,18 @@ def test_export_records_success() -> None:
     }
     assert kwargs["kubeconfig"] == "/kube.conf"
     assert kwargs["verbose"] is True
+    assert kwargs["trial"] == workspace.run().trial()
+
+
+def test_export_records_exports_the_given_trial() -> None:
+    trial = workspace.run(scenario=63).trial(2)
+
+    with patch("itbench.cli.playbook.run_playbook") as mock_run:
+        mock_run.return_value = MagicMock()
+        result = CliRunner().invoke(export_records, ["--scenario", "63", "--trial", "2", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 0
+    assert mock_run.call_args.kwargs["trial"] == trial
 
 
 def test_export_records_does_not_record_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

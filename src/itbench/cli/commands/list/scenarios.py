@@ -4,7 +4,8 @@ from typing import Any
 
 import click
 
-from itbench.cli.render import Column, format_option, render_rows, warn_skipped_scenario
+from itbench.cli.options import format_option
+from itbench.cli.render import Column, render_rows, warn_skipped_scenario
 from itbench.paths import repository
 from itbench.utils.scenarios import load_scenario_docs, summarize_scenario
 

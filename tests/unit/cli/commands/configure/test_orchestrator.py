@@ -3,18 +3,11 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from click.testing import CliRunner
 
 from itbench.cli.commands.configure.orchestrator import configure_orchestrator_command
+from itbench.paths import workspace
 from itbench.utils.runner import PlaybookError
-
-
-@pytest.fixture(autouse=True)
-def _run_in_tmp_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the ``.itbench/runs`` artifacts written by the command out of the working tree."""
-    monkeypatch.chdir(tmp_path)
 
 
 def test_configure_orchestrator_success() -> None:
@@ -34,6 +27,16 @@ def test_configure_orchestrator_success() -> None:
     assert kwargs["extra_vars"] == {}
     assert kwargs["kubeconfig"] == "/kube.conf"
     assert kwargs["verbose"] is False
+
+
+def test_configure_orchestrator_writes_extra_vars_into_the_default_trial() -> None:
+    with patch("itbench.cli.playbook.run_playbook") as mock_run:
+        mock_run.return_value = MagicMock()
+
+        CliRunner().invoke(configure_orchestrator_command, ["--kubeconfig", "/kube.conf"])
+
+    invocation_id = mock_run.call_args.kwargs["invocation_id"]
+    assert (workspace.run().trial().invocations_directory / invocation_id / "extra_vars.json").is_file()
 
 
 def test_configure_orchestrator_uses_kubeconfig_environment_variable() -> None:

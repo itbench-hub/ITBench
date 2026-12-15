@@ -17,7 +17,8 @@ from itbench.cli.commands.generate.kubeconfig import (
     _benchmark_minutes,
     _write_private,
 )
-from itbench.cli.render import console, err_console, exit_not_found, fail, kubeconfig_option
+from itbench.cli.options import kubeconfig_option
+from itbench.cli.render import console, err_console, exit_not_found, fail
 from itbench.paths import repository
 from itbench.utils.cluster import create_agent_access, read_agent_endpoints
 from itbench.utils.scenarios import known_scenario_ids

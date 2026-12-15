@@ -6,11 +6,10 @@ argument_specs:
     short_description: Record the telemetry of an ITBench run and export it to storage.
     description:
       - Install deploys the Kubernetes topology collector and the scenario topology writer, but only when a namespace is labeled `itbench.io/record=true`.
-      - Export runs the ClickHouse and Prometheus recorders and copies the records to S3, to a local directory, or to both.
+      - Export runs the ClickHouse and Prometheus recorders and copies the records to the trial directory, and to S3 when it is configured.
       - >-
         The injection records are not exported by this role. `itbench inject faults` writes them to
-        `<storage_localhost_directory>/<group>-fault/` on the machine that runs it.
-      - When neither storage is configured, the records stay on the recorder PersistentVolumeClaims and are deleted with them on undeploy.
+        `<trial directory>/<group>-fault/` on the machine that runs it.
     options:
       recorders_cluster:
         description: The cluster the recorders run on.
@@ -29,10 +28,6 @@ argument_specs:
         description: Length, in minutes, of the window that ends now and that the recorders export.
         required: false
         type: int
-      storage_localhost_directory:
-        description: Local directory that receives the exported records. Written by `itbench generate variables localhost`.
-        required: false
-        type: str
       storage_s3_bucket:
         description: >-
           S3 bucket that receives the exported records. Written by `itbench generate variables s3`.

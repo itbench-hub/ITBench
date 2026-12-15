@@ -7,8 +7,10 @@ import yaml
 
 from rich.markup import escape
 
-from itbench.cli.render import console, err_console, exit_not_found, fail, kubeconfig_option, verbose_option
+from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
+from itbench.cli.render import console, err_console, exit_not_found, fail
 from itbench.paths import repository
+from itbench.run import ITBenchTrial
 from itbench.utils.runner import PlaybookError, run_playbook
 from itbench.utils.scenarios import known_scenario_ids
 
@@ -19,9 +21,9 @@ def _fault_groups(scenario_id: int) -> list[dict]:
     if str(scenario_id) not in known:
         exit_not_found("Scenario", str(scenario_id), known, "itbench list scenarios")
 
-    scenario_path = repository.scenarios / str(scenario_id) / "scenario.yaml"
-    if not scenario_path.is_file():
-        fail(f"[red]Scenario {scenario_id} has no scenario.yaml at {escape(str(scenario_path))}[/red]")
+    scenario_path = repository.scenario_file(scenario_id)
+    if scenario_path is None:
+        fail(f"[red]Scenario {scenario_id} has no scenario.yaml in {escape(str(repository.scenarios))}[/red]")
 
     data = yaml.safe_load(scenario_path.read_text(encoding="utf-8")) or {}
     return data.get("faults") or []
@@ -38,7 +40,7 @@ def _group_extra_vars(group: dict, index: int) -> dict:
     }
 
 
-def _inject_group(group: dict, index: int, kubeconfig: str, verbose: bool) -> PlaybookError | None:
+def _inject_group(group: dict, index: int, kubeconfig: str, verbose: bool, trial: ITBenchTrial) -> PlaybookError | None:
     """Inject one fault group, returning the error instead of raising it so groups can run side by side."""
     try:
         run_playbook(
@@ -47,6 +49,7 @@ def _inject_group(group: dict, index: int, kubeconfig: str, verbose: bool) -> Pl
             tags=["inject_faults"],
             verbose=verbose,
             kubeconfig=kubeconfig,
+            trial=trial,
         )
     except PlaybookError as exc:
         return exc
@@ -54,17 +57,10 @@ def _inject_group(group: dict, index: int, kubeconfig: str, verbose: bool) -> Pl
 
 
 @click.command(name="faults", help="Inject all faults of a scenario into the cluster.")
-@click.option(
-    "--scenario",
-    "scenario_id",
-    type=click.INT,
-    required=True,
-    metavar="ID",
-    help="Scenario whose faults are injected.",
-)
+@trial_options(scenario_required=True)
 @kubeconfig_option
 @verbose_option
-def inject_faults(scenario_id: int, kubeconfig: str, verbose: bool) -> None:
+def inject_faults(trial: ITBenchTrial, kubeconfig: str, verbose: bool) -> None:
     """Inject all faults of a scenario into the cluster.
 
     The fault groups of the scenario are injected concurrently, because the pre and post injection
@@ -76,13 +72,16 @@ def inject_faults(scenario_id: int, kubeconfig: str, verbose: bool) -> None:
         itbench inject faults --scenario 5 --kubeconfig ~/.kube/config
         itbench inject faults -v --scenario 5 --kubeconfig ~/.kube/config
     """
+    scenario_id = trial.run.scenario
     groups = _fault_groups(scenario_id)
     if not groups:
         fail(f"[red]Scenario {scenario_id} does not define any faults.[/red]")
 
     console.print(f"[dim]Injecting {len(groups)} fault group(s)…[/dim]")
     with ThreadPoolExecutor(max_workers=len(groups)) as pool:
-        futures = [pool.submit(_inject_group, group, index, kubeconfig, verbose) for index, group in enumerate(groups)]
+        futures = [
+            pool.submit(_inject_group, group, index, kubeconfig, verbose, trial) for index, group in enumerate(groups)
+        ]
         errors = [future.result() for future in futures]
 
     failed = [(index, exc) for index, exc in enumerate(errors) if exc is not None]

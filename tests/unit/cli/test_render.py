@@ -10,15 +10,8 @@ import yaml
 
 from click.testing import CliRunner, Result
 
-from itbench.cli.render import (
-    Column,
-    confirm_or_cancel,
-    fail,
-    format_option,
-    kubeconfig_option,
-    render_rows,
-    verbose_option,
-)
+from itbench.cli.options import format_option
+from itbench.cli.render import Column, confirm_or_cancel, fail, render_rows
 
 
 def _invoke(rows: list[dict], output_format: str, **kwargs) -> Result:
@@ -73,33 +66,6 @@ def test_row_style_applied() -> None:
 
     assert result.exit_code == 0
     assert "x" in result.output
-
-
-def test_kubeconfig_option_is_required_and_reads_env() -> None:
-    @click.command()
-    @kubeconfig_option
-    def cmd(kubeconfig: str) -> None:
-        click.echo(kubeconfig)
-
-    assert CliRunner().invoke(cmd, []).exit_code == 2
-
-    result = CliRunner().invoke(cmd, [], env={"KUBECONFIG": "/from/env"})
-    assert result.exit_code == 0
-    assert result.output.strip() == "/from/env"
-
-    result = CliRunner().invoke(cmd, ["--kubeconfig", "/explicit"], env={"KUBECONFIG": "/from/env"})
-    assert result.output.strip() == "/explicit"
-
-
-def test_verbose_option_defaults_to_false_and_accepts_short_flag() -> None:
-    @click.command()
-    @verbose_option
-    def cmd(verbose: bool) -> None:
-        click.echo(str(verbose))
-
-    assert CliRunner().invoke(cmd, []).output.strip() == "False"
-    assert CliRunner().invoke(cmd, ["-v"]).output.strip() == "True"
-    assert CliRunner().invoke(cmd, ["--verbose"]).output.strip() == "True"
 
 
 def test_fail_exits_with_status_one() -> None:

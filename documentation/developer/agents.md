@@ -52,7 +52,7 @@ All servers are reached through one HTTPS Gateway, `itbench-mcp` in `itbench-mcp
 | OpenCost | `/mcp/opencost` | Part of the OpenCost Helm release. |
 | Prometheus | `/mcp/prometheus` | Helm release in `itbench-mcp-servers` with an explicit list of read-only tools, never `all`. |
 
-Every route requires the header `Authorization: Bearer <token>`. A request without it gets a 404 from the Gateway and never reaches a server. The token is `itbench_kubernetes_gateways.mcp.token`, derived from `itbench_randomizer_seeds.password_generation`, so it only changes when the seed does.
+Every route requires the header `Authorization: Bearer <token>`. A request without it gets a 404 from the Gateway and never reaches a server. The token is `itbench_kubernetes_gateways.mcp.token`, a random value kept in the file `<trial directory>/.ansible/passwords/mcp-token`, so it stays the same within a trial and differs between trials.
 
 >[!NOTE]
 >Prometheus returns series for every namespace, including the infrastructure ones. This is accepted.

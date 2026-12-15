@@ -1,6 +1,6 @@
 """Cluster utilities for ITBench.
 
-Handles node partitioning for workloads and tools, clearing events, and issuing restricted agent kubeconfigs.
+Handles node partitioning for workloads and tools, and issuing restricted agent kubeconfigs.
 """
 
 import base64
@@ -101,24 +101,6 @@ def configure_environment(kubeconfig: str) -> None:
     config.load_kube_config(config_file=kubeconfig)
 
     taint_sandbox_nodes()
-
-
-def delete_events(kubeconfig: str) -> int:
-    """Delete every Kubernetes event in the cluster so that a run starts from a clean slate.
-
-    Args:
-        kubeconfig: Path to the kubeconfig file. The current context is used.
-
-    Returns:
-        The number of namespaces whose events were deleted.
-    """
-    config.load_kube_config(config_file=kubeconfig)
-
-    events_api = client.EventsV1Api()
-    namespaces = sorted({event.metadata.namespace for event in events_api.list_event_for_all_namespaces().items})
-    for namespace in namespaces:
-        events_api.delete_collection_namespaced_event(namespace)
-    return len(namespaces)
 
 
 def create_agent_access(kubeconfig: str, mission: str, minutes: int) -> ClusterAccessBundle:

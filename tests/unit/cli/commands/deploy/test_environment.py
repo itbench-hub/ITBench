@@ -3,7 +3,6 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
 import yaml
 
 from click.testing import CliRunner
@@ -14,14 +13,8 @@ from itbench.cli.commands.deploy.environment import (
     _tools_extra_vars_from_wizard,
     deploy_environment,
 )
+from itbench.paths import workspace
 from itbench.utils.runner import PlaybookError
-
-
-@pytest.fixture(autouse=True)
-def _run_in_tmp_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the ``.itbench/runs`` artifacts written by the command out of the working tree."""
-    monkeypatch.chdir(tmp_path)
-
 
 # ---------------------------------------------------------------------------
 # _extra_variables_from_scenario
@@ -278,10 +271,33 @@ def test_deploy_environment_full_success(tmp_path: Path) -> None:
             "environment_recorder_management_enabled": True,
         },
         tags=["install"],
-        run_id=mock_run.call_args.kwargs["run_id"],
+        invocation_id=mock_run.call_args.kwargs["invocation_id"],
         verbose=False,
         kubeconfig="/kube.conf",
+        trial=workspace.run().trial(),
     )
+    assert mock_run.call_args.kwargs["invocation_id"] is not None
+
+
+def test_deploy_environment_writes_the_extra_vars_into_the_trial() -> None:
+    runner = CliRunner()
+    trial = workspace.run().trial(2)
+
+    with (
+        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value={}),
+        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value={}),
+        patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
+        patch("itbench.cli.playbook.run_playbook") as mock_run,
+    ):
+        mock_stdin.isatty.return_value = False
+        mock_run.return_value = MagicMock()
+
+        result = runner.invoke(deploy_environment, ["--trial", "2", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 0
+    invocation_id = mock_run.call_args.kwargs["invocation_id"]
+    assert mock_run.call_args.kwargs["trial"] == trial
+    assert (trial.invocations_directory / invocation_id / "extra_vars.json").is_file()
 
 
 def test_deploy_environment_only_tools(tmp_path: Path) -> None:

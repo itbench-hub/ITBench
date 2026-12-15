@@ -16,6 +16,15 @@
   when:
     - argo_benchmark_secrets.resources | ansible.builtin.length == 0
 
+# Set once so that every trial of this run shares the seed. A role default would be evaluated again on each use.
+- name: Fix the fault injection seed of the trials
+  ansible.builtin.set_fact:
+    argo_benchmark_trials_seed: >-
+      {{
+        argo_benchmark_fault_injection_seed |
+        ansible.builtin.default(now(utc=true).timestamp() | ansible.builtin.int)
+      }}
+
 - name: Create Workflows for the benchmark trials
   kubernetes.core.k8s:
     resource_definition:
@@ -25,6 +34,7 @@
         labels:
           "itbench.io/ansible-role": argo
           "itbench.io/layer": orchestration
+          "itbench.io/run": "{{ argo_run_id }}"
           "itbench.io/scenario": "{{ argo_benchmark_scenario | ansible.builtin.string }}"
           "itbench.io/trial": "{{ trial | ansible.builtin.string }}"
         name: "itbench-scenario-{{ argo_benchmark_scenario }}-trial-{{ trial }}-{{ argo_benchmark_timestamp }}"
@@ -32,16 +42,18 @@
       spec:
         arguments:
           parameters:
+            - name: run_id
+              value: "{{ argo_run_id }}"
             - name: scenario
               value: "{{ argo_benchmark_scenario | ansible.builtin.string }}"
+            - name: fault_injection_seed
+              value: "{{ argo_benchmark_trials_seed | ansible.builtin.string }}"
             - name: workflow_variant
               value: "{{ argo_benchmark_variant }}"
             - name: environment_secret
               value: "{{ argo_benchmark_secrets.resources[secret_index].metadata.name }}"
             - name: trial
               value: "{{ trial | ansible.builtin.string }}"
-            - name: s3_directory
-              value: "{{ [argo_benchmark_scenario, trial] | map('ansible.builtin.string') | ansible.builtin.path_join }}"
         workflowTemplateRef:
           name: itbench-scenario-execution
     state: present

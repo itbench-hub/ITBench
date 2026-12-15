@@ -12,7 +12,7 @@ from itbench.utils.ansible_vault import dump_vault_yaml, resolve_vault_password,
 
 def _output_path() -> Path:
     """Location of the AWS group_vars file in the repository."""
-    return repository.group_vars / "all" / "aws.yaml"
+    return repository.group_vars_file("all", "aws")
 
 
 def _prompt() -> dict[str, str]:

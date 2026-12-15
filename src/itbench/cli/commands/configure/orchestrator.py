@@ -2,9 +2,10 @@
 
 import click
 
+from itbench.cli.options import kubeconfig_option, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import console, kubeconfig_option, verbose_option
-from itbench.utils.runner import create_run
+from itbench.cli.render import console
+from itbench.utils.runner import create_invocation
 
 
 @click.command(name="orchestrator", help="Configure the orchestrator cluster to run benchmarks.")
@@ -15,9 +16,7 @@ def configure_orchestrator_command(kubeconfig: str, verbose: bool) -> None:
 
     Registers the environment clusters listed in the `stack.environments.kubeconfigs` group variable as
     `environment-<n>-kubeconfig` Secrets, stores the S3 credentials created by
-    `itbench generate variables aws`, and the seeds and salt created by `itbench generate variables seed` and
-    `itbench generate variables salt`, and applies
-    the `itbench-scenario-execution` WorkflowTemplate.
+    `itbench generate variables aws`, and applies the `itbench-scenario-execution` WorkflowTemplate.
     Run `itbench deploy orchestrator` first.
 
     Examples:
@@ -28,7 +27,7 @@ def configure_orchestrator_command(kubeconfig: str, verbose: bool) -> None:
     """
     extra_vars: dict = {}
 
-    run_id, extra_vars_file = create_run(extra_vars)
+    invocation_id, extra_vars_file = create_invocation(extra_vars)
     console.print(f"[dim]Extra variables written to {extra_vars_file}[/dim]", soft_wrap=True)
 
     run_step(
@@ -38,7 +37,7 @@ def configure_orchestrator_command(kubeconfig: str, verbose: bool) -> None:
         status="Configuring orchestrator…",
         failure="Orchestrator configuration",
         verbose=verbose,
-        run_id=run_id,
+        invocation_id=invocation_id,
         kubeconfig=kubeconfig,
     )
 

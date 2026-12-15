@@ -12,24 +12,11 @@ from click.testing import CliRunner
 
 from itbench.cli.commands.create.scenario import (
     _ask_target,
-    _get_next_index,
     create_scenario_command,
 )
 from itbench.models.application import APPLICATION_CATALOG
 from itbench.models.fault import FAULT_CATALOG
 from itbench.models.kubernetes import KubernetesWorkload
-
-
-def test_get_next_index_scenario(tmp_path: Path) -> None:
-    scenarios_dir = tmp_path / "scenarios"
-    assert _get_next_index(scenarios_dir) == 1
-
-    scenarios_dir.mkdir(parents=True)
-    (scenarios_dir / "1").mkdir()
-    (scenarios_dir / "3").mkdir()
-    (scenarios_dir / "non-digit").mkdir()
-
-    assert _get_next_index(scenarios_dir) == 4
 
 
 def test_ask_target_returns_fault_target() -> None:

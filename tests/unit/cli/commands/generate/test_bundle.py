@@ -12,6 +12,7 @@ from click.testing import CliRunner
 from kubernetes.client.exceptions import ApiException
 
 from itbench.cli.commands.generate.bundle import generate_bundle_command
+from itbench.paths import ITBenchRepository
 from itbench.utils.cluster import AgentEndpoints, ClusterAccessBundle
 
 DIAGNOSIS = {"kind": "Config", "users": [{"name": "d", "user": {"token": "diagnosis-token"}}]}
@@ -47,22 +48,20 @@ def mock_access():
 
 @pytest.fixture
 def scenarios(tmp_path: Path):
-    (tmp_path / "scenarios" / "1").mkdir(parents=True)
-    (tmp_path / "scenarios" / "2").mkdir()
-    (tmp_path / "scenarios" / "2" / "extra_variables.yaml").write_text(
+    repository = ITBenchRepository(tmp_path / "repository")
+    (repository.scenarios / "1").mkdir(parents=True)
+    (repository.scenarios / "2").mkdir()
+    (repository.scenarios / "2" / "extra_variables.yaml").write_text(
         "recorders_benchmark_duration_minutes: 30\n", encoding="utf-8"
     )
-    (tmp_path / "defaults").mkdir()
-    (tmp_path / "defaults" / "benchmark.yaml").write_text(
+    repository.recorders_defaults.mkdir(parents=True)
+    (repository.recorders_defaults / "benchmark.yaml").write_text(
         "recorders_benchmark_duration_minutes: 15\n", encoding="utf-8"
     )
     with (
-        patch("itbench.cli.commands.generate.bundle.repository") as bundle_repository,
-        patch("itbench.cli.commands.generate.kubeconfig.repository") as kubeconfig_repository,
+        patch("itbench.cli.commands.generate.bundle.repository", repository),
+        patch("itbench.cli.commands.generate.kubeconfig.repository", repository),
     ):
-        for repository in (bundle_repository, kubeconfig_repository):
-            repository.scenarios = tmp_path / "scenarios"
-            repository.recorders_defaults = tmp_path / "defaults"
         yield tmp_path
 
 

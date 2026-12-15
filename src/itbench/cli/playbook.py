@@ -6,6 +6,7 @@ from typing import Any
 from rich.markup import escape
 
 from itbench.cli.render import console, err_console, fail
+from itbench.run import ITBenchTrial
 from itbench.utils.runner import PlaybookError, run_playbook
 
 
@@ -17,8 +18,9 @@ def run_step(
     status: str,
     failure: str,
     verbose: bool,
-    run_id: str | None = None,
+    invocation_id: str | None = None,
     kubeconfig: str | None = None,
+    trial: ITBenchTrial | None = None,
 ) -> None:
     """Run one playbook and exit with status 1 if it fails.
 
@@ -36,9 +38,10 @@ def run_step(
                 playbook=playbook,
                 extra_vars=extra_vars,
                 tags=tags,
-                run_id=run_id,
+                invocation_id=invocation_id,
                 verbose=verbose,
                 kubeconfig=kubeconfig,
+                trial=trial,
             )
     except PlaybookError as exc:
         if exc.output:

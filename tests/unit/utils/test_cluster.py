@@ -19,7 +19,6 @@ from itbench.utils.cluster import (
     WORKER_NODE_LABEL_SELECTOR,
     configure_environment,
     create_agent_access,
-    delete_events,
     read_agent_endpoints,
     taint_sandbox_nodes,
 )
@@ -127,40 +126,6 @@ def test_configure_environment_success() -> None:
 
     mock_load_config.assert_called_once_with(config_file="/path/to/kubeconfig")
     mock_taint.assert_called_once()
-
-
-def test_delete_events_deletes_per_namespace() -> None:
-    events_api = MagicMock()
-    events = []
-    for namespace in ("b", "a", "b"):
-        event = MagicMock()
-        event.metadata.namespace = namespace
-        events.append(event)
-    events_api.list_event_for_all_namespaces.return_value.items = events
-
-    with (
-        patch("itbench.utils.cluster.config.load_kube_config") as mock_load_config,
-        patch("itbench.utils.cluster.client.EventsV1Api", return_value=events_api),
-    ):
-        count = delete_events(kubeconfig="/path/to/kubeconfig")
-
-    assert count == 2
-    mock_load_config.assert_called_once_with(config_file="/path/to/kubeconfig")
-    assert [c.args[0] for c in events_api.delete_collection_namespaced_event.call_args_list] == ["a", "b"]
-
-
-def test_delete_events_without_events() -> None:
-    events_api = MagicMock()
-    events_api.list_event_for_all_namespaces.return_value.items = []
-
-    with (
-        patch("itbench.utils.cluster.config.load_kube_config"),
-        patch("itbench.utils.cluster.client.EventsV1Api", return_value=events_api),
-    ):
-        count = delete_events(kubeconfig="/path/to/kubeconfig")
-
-    assert count == 0
-    events_api.delete_collection_namespaced_event.assert_not_called()
 
 
 def _agent_core_api(service_accounts: list[MagicMock], namespaces: list[str] | None = None) -> MagicMock:

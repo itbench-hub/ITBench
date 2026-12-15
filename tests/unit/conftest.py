@@ -2,6 +2,8 @@
 
 import io
 
+from pathlib import Path
+
 import pytest
 
 from itbench.models.application import APPLICATION_CATALOG
@@ -24,6 +26,17 @@ def _preload_catalogs() -> None:
     """
     len(FAULT_CATALOG)
     len(APPLICATION_CATALOG)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep ``~/.itbench`` and the trial selection of the environment out of every test.
+
+    The workspace lives under ``$HOME``, so commands that write to it would otherwise write to the real home directory.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("ITBENCH_RUN_ID", "ITBENCH_SCENARIO", "ITBENCH_TRIAL"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

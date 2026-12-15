@@ -9,11 +9,13 @@ import click
 import questionary
 import yaml
 
+from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import console, exit_not_found, fail, kubeconfig_option, verbose_option
+from itbench.cli.render import console, exit_not_found, fail
 from itbench.models.application import APPLICATION_CATALOG
 from itbench.paths import repository
-from itbench.utils.runner import create_run
+from itbench.run import ITBenchTrial
+from itbench.utils.runner import create_invocation
 from itbench.utils.scenarios import known_scenario_ids
 
 _TOOL_CHOICES = (
@@ -136,14 +138,7 @@ def _applications_extra_vars_from_wizard() -> dict[str, Any]:
 
 
 @click.command(name="environment", help="Deploy the benchmark environment stack onto the cluster.")
-@click.option(
-    "--scenario",
-    "scenario_id",
-    type=click.INT,
-    default=None,
-    metavar="ID",
-    help="Derive configuration from a scenario definition.",
-)
+@trial_options()
 @kubeconfig_option
 @click.option(
     "--only",
@@ -152,7 +147,7 @@ def _applications_extra_vars_from_wizard() -> dict[str, Any]:
     help="Limit deployment to a specific subsystem.",
 )
 @verbose_option
-def deploy_environment(scenario_id: int | None, kubeconfig: str, only: str | None, verbose: bool) -> None:
+def deploy_environment(trial: ITBenchTrial, kubeconfig: str, only: str | None, verbose: bool) -> None:
     """Deploy the benchmark environment stack (tools, applications, recorders) onto the cluster.
 
     Examples:
@@ -166,6 +161,7 @@ def deploy_environment(scenario_id: int | None, kubeconfig: str, only: str | Non
         itbench deploy environment -v --kubeconfig ~/.kube/config
     """
     steps = _STEPS[only]
+    scenario_id = trial.run.scenario
 
     tools_vars: dict[str, Any] = {}
     applications_vars: dict[str, Any] = {}
@@ -175,9 +171,9 @@ def deploy_environment(scenario_id: int | None, kubeconfig: str, only: str | Non
         known = known_scenario_ids(repository.scenarios)
         if str(scenario_id) not in known:
             exit_not_found("Scenario", str(scenario_id), known, "itbench list scenarios")
-        scenario_path = repository.scenarios / str(scenario_id) / "scenario.yaml"
-        if not scenario_path.is_file():
-            fail(f"[red]Scenario {scenario_id} has no scenario.yaml at {scenario_path}[/red]")
+        scenario_path = repository.scenario_file(scenario_id)
+        if scenario_path is None:
+            fail(f"[red]Scenario {scenario_id} has no scenario.yaml in {repository.scenarios}[/red]")
         scenario_vars = _extra_variables_from_scenario(scenario_path)
         console.print(f"[dim]Loaded configuration from scenario {scenario_id}[/dim]")
 
@@ -201,7 +197,7 @@ def deploy_environment(scenario_id: int | None, kubeconfig: str, only: str | Non
         "environment_recorder_management_enabled": "recorders" in steps,
     }
 
-    run_id, extra_vars_file = create_run(environment_vars)
+    invocation_id, extra_vars_file = create_invocation(environment_vars, trial)
     console.print(f"[dim]Extra variables written to {extra_vars_file}[/dim]", soft_wrap=True)
 
     run_step(
@@ -211,8 +207,9 @@ def deploy_environment(scenario_id: int | None, kubeconfig: str, only: str | Non
         status="Deploying environment…",
         failure="Environment deploy",
         verbose=verbose,
-        run_id=run_id,
+        invocation_id=invocation_id,
         kubeconfig=kubeconfig,
+        trial=trial,
     )
 
     console.print("[bold green]Environment deployed successfully.[/bold green]")

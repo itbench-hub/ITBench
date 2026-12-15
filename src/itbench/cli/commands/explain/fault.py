@@ -11,7 +11,8 @@ import yaml
 from rich.markup import escape
 from rich.panel import Panel
 
-from itbench.cli.render import console, detail_format_option, emit_structured, exit_not_found
+from itbench.cli.options import detail_format_option
+from itbench.cli.render import console, emit_structured, exit_not_found
 from itbench.models.fault import FAULT_CATALOG, Fault
 from itbench.models.kubernetes import KubernetesObject, KubernetesObjects
 

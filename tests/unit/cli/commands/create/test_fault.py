@@ -10,25 +10,7 @@ import yaml
 
 from click.testing import CliRunner
 
-from itbench.cli.commands.create.fault import (
-    _scaffold_ansible_task,
-    create_fault_command,
-)
-
-
-def test_scaffold_ansible_task(tmp_path: Path) -> None:
-    tasks_dir = tmp_path / "tasks"
-    task_path = _scaffold_ansible_task(tasks_dir, "test-fault-id")
-
-    assert task_path.exists()
-    assert task_path.name == "inject_test_fault_id.yaml"
-    content = task_path.read_text(encoding="utf-8")
-    assert "test-fault-id" in content
-
-    # Should not overwrite if already exists
-    task_path.write_text("custom content", encoding="utf-8")
-    _scaffold_ansible_task(tasks_dir, "test-fault-id")
-    assert task_path.read_text(encoding="utf-8") == "custom content"
+from itbench.cli.commands.create.fault import create_fault_command
 
 
 def test_create_fault_command_abort_on_empty_name(
@@ -88,6 +70,10 @@ def test_create_fault_command_success(
         assert data["tags"] == ["Deployment"]
         assert data["signals"]["prometheus"]["alerts"] == [{"name": "KubePodCrashLooping", "state": "firing"}]
         assert data["targets"] == [{"kubernetes": "KubernetesWorkload"}]
+
+        task = tmp_path / "project" / "roles" / "faults" / "tasks" / "inject_crash_pods.yaml"
+        assert task.exists()
+        assert "crash-pods" in task.read_text(encoding="utf-8")
 
 
 def test_create_fault_command_non_tty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

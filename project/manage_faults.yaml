@@ -3,21 +3,19 @@
 # `import_role` tasks and the block around them are not tagged: a tag on a block would also select the removal tasks of
 # the faults role.
 #
-# The injection record of the group is written to `<local storage directory>/<group>-fault/` on this machine: the faults
+# The injection record of the group is written to `<trial directory>/<group>-fault/` on this machine: the faults
 # role adds an `<index>-<id>/` directory for every injection and a `summary.json`, the waiters role adds a `pre-injection/`
 # and a `post-injection/` directory, and this playbook adds `duration.json`. The roles copy their part at the end, also when
-# the group failed. Without local storage the record is dropped. `generate ground-truth` needs it.
+# the group failed. `generate ground-truth` needs it.
 - name: Manage SRE and FinOps Scenario Faults
   hosts:
     - localhost
   vars:
-    _localhost_directory: >-
+    _injection_record_path: "{{ [itbench_trial_directory, faults_injection_group ~ '-fault'] | ansible.builtin.path_join }}"
+    _injection_seed: >-
       {{
-        storage_localhost_directory |
-        ansible.builtin.default(
-          itbench_storage.localhost.directory |
-          ansible.builtin.default(undef())
-        )
+        lookup("ansible.builtin.env", "ITBENCH_FAULT_INJECTION_SEED") |
+        ansible.builtin.default(undef(), true)
       }}
     faults_injection_group: "{{ injection_group | ansible.builtin.default(0) }}"
   pre_tasks:
@@ -25,25 +23,20 @@
       tags:
         - inject_faults
       block:
-        - name: Warn that the injection record is dropped
+        - name: Warn that the injection seed is not set
           ansible.builtin.debug:
             msg: >-
-              Local storage is not configured, so the injection record of the group is not kept and
-              `itbench generate ground-truth` cannot use it. Run `itbench generate variables localhost`, or set
-              ITBENCH_LOCALHOST_DIRECTORY environment variable.
+              Fault injection seed is not set. If running multiple trials - particular with Argo - for
+              a single scenario, faults that use random selection may not be consistent between instances. Please
+              set the ITBENCH_FAULT_INJECTION_SEED if consistency between runs is required.
           when:
-            - _localhost_directory is ansible.builtin.undefined
+            - _injection_seed is ansible.builtin.undefined
 
         - name: Create directory for injection record
           ansible.builtin.file:
             mode: "0755"
-            path: "{{ [_localhost_directory, _name] | ansible.builtin.path_join }}"
+            path: "{{ _injection_record_path }}"
             state: directory
-          register: injection_record_directory
-          vars:
-            _name: "{{ faults_injection_group }}-fault"
-          when:
-            - _localhost_directory is ansible.builtin.defined
   tasks:
     - name: Create starting timestamp
       ansible.builtin.set_fact:
@@ -54,14 +47,8 @@
 
     - name: Execute fault management processing
       vars:
-        _record_storage: >-
-          {{
-            (injection_record_directory.path is ansible.builtin.defined) |
-            ansible.builtin.ternary(
-              {'path': injection_record_directory.path},
-              {}
-            )
-          }}
+        _record_storage:
+          path: "{{ _injection_record_path }}"
         waiters_localhost_storage: "{{ _record_storage }}"
       block:
         - name: Import waiters role
@@ -77,6 +64,7 @@
           vars:
             faults_injection_tasks: "{{ injection_tasks | ansible.builtin.default([]) }}"
             faults_localhost_storage: "{{ _record_storage }}"
+            faults_random_injection_seed: "{{ _injection_seed | ansible.builtin.default(undef()) }}"
 
         - name: Import waiters role
           ansible.builtin.import_role:
@@ -89,7 +77,7 @@
         - name: Write duration record
           ansible.builtin.copy:
             content: "{{ _content | ansible.builtin.to_nice_json }}\n"
-            dest: "{{ [injection_record_directory.path, 'duration.json'] | ansible.builtin.path_join }}"
+            dest: "{{ [_injection_record_path, 'duration.json'] | ansible.builtin.path_join }}"
             mode: "0644"
           tags:
             - inject_faults
@@ -97,5 +85,3 @@
             _content:
               ended: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
               started: "{{ _start }}"
-          when:
-            - injection_record_directory.path is ansible.builtin.defined

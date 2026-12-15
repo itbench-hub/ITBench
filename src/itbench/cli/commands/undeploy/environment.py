@@ -2,11 +2,14 @@
 
 import click
 
+from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import confirm_or_cancel, console, kubeconfig_option, verbose_option
+from itbench.cli.render import confirm_or_cancel, console
+from itbench.run import ITBenchTrial
 
 
 @click.command(name="environment", help="Undeploy the benchmark environment stack from the cluster.")
+@trial_options()
 @kubeconfig_option
 @click.option(
     "--only",
@@ -18,7 +21,7 @@ from itbench.cli.render import confirm_or_cancel, console, kubeconfig_option, ve
 @click.option(
     "-y", "--yes", is_flag=True, default=False, help="Skip confirmation prompt and proceed with undeployment."
 )
-def undeploy_environment(kubeconfig: str, only: str | None, verbose: bool, yes: bool) -> None:
+def undeploy_environment(trial: ITBenchTrial, kubeconfig: str, only: str | None, verbose: bool, yes: bool) -> None:
     """Undeploy the benchmark environment stack (applications, agents and tools) from the cluster.
 
     Applications are always removed first. The agents (their access controls, admission policies and
@@ -48,6 +51,7 @@ def undeploy_environment(kubeconfig: str, only: str | None, verbose: bool, yes: 
         failure="Environment undeploy",
         verbose=verbose,
         kubeconfig=kubeconfig,
+        trial=trial,
     )
 
     if tools_enabled:
@@ -61,6 +65,7 @@ def undeploy_environment(kubeconfig: str, only: str | None, verbose: bool, yes: 
             failure="Environment undeploy",
             verbose=verbose,
             kubeconfig=kubeconfig,
+            trial=trial,
         )
 
         run_step(
@@ -73,6 +78,7 @@ def undeploy_environment(kubeconfig: str, only: str | None, verbose: bool, yes: 
             failure="Environment undeploy",
             verbose=verbose,
             kubeconfig=kubeconfig,
+            trial=trial,
         )
 
         run_step(
@@ -85,6 +91,7 @@ def undeploy_environment(kubeconfig: str, only: str | None, verbose: bool, yes: 
             failure="Environment undeploy",
             verbose=verbose,
             kubeconfig=kubeconfig,
+            trial=trial,
         )
 
     console.print("[bold green]Environment undeployed successfully.[/bold green]")

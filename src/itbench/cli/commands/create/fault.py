@@ -2,7 +2,6 @@
 
 import sys
 
-from pathlib import Path
 from typing import Any
 
 import click
@@ -44,23 +43,9 @@ _KIND_TO_MODEL: dict[str, KubernetesObjectKind] = {
 }
 
 
-def _scaffold_ansible_task(tasks_dir: Path, fault_id: str) -> Path:
-    """Write a minimal Ansible injection task stub if it does not already exist."""
-    task_path = tasks_dir / f"inject_{fault_id.replace('-', '_')}.yaml"
-    task_path.parent.mkdir(parents=True, exist_ok=True)
-    if not task_path.exists():
-        task_path.write_text(
-            _INJECT_TASK_TEMPLATE.render(fault_id=fault_id),
-            encoding="utf-8",
-        )
-    return task_path
-
-
 @click.command(name="fault", help="Interactively create and scaffold a new fault.")
 def create_fault_command() -> None:
     """Interactively scaffold a new fault entry and its associated Ansible task."""
-    library_dir = repository.faults
-    tasks_dir = repository.ansible_project / "roles" / "faults" / "tasks"
     if not sys.stdin.isatty():
         fail("[red]Input is not interactive. This command must be run in a terminal.[/red]")
 
@@ -153,15 +138,11 @@ def create_fault_command() -> None:
         exclude_none=True,
     )
 
-    library_dir.mkdir(parents=True, exist_ok=True)
-    yaml_path = library_dir / f"{fault.id}.yaml"
-
     header = f"# yaml-language-server: $schema=../../schemas/json/library/faults/{fault.id}.json\n"
-    yaml_path.write_text(
-        f"{header}{yaml.dump(fault_dict, sort_keys=False, explicit_start=True, allow_unicode=True)}",
-        encoding="utf-8",
+    yaml_path = repository.add_fault(
+        fault.id, f"{header}{yaml.dump(fault_dict, sort_keys=False, explicit_start=True, allow_unicode=True)}"
     )
     console.print(f"[green]Created fault at {yaml_path}[/green]")
 
-    task_path = _scaffold_ansible_task(tasks_dir, fault.id)
+    task_path = repository.add_fault_task(fault.id, _INJECT_TASK_TEMPLATE.render(fault_id=fault.id))
     console.print(f"[green]Scaffolded Ansible task at {task_path}[/green]")

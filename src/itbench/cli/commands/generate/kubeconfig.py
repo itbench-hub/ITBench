@@ -10,7 +10,8 @@ import yaml
 from kubernetes.client.exceptions import ApiException  # type: ignore[import-untyped]
 from rich.markup import escape
 
-from itbench.cli.render import console, err_console, exit_not_found, fail, kubeconfig_option
+from itbench.cli.options import kubeconfig_option
+from itbench.cli.render import console, err_console, exit_not_found, fail
 from itbench.paths import repository
 from itbench.utils.cluster import create_agent_access
 from itbench.utils.scenarios import known_scenario_ids
@@ -35,9 +36,9 @@ def _benchmark_minutes(scenario_id: int | None) -> int:
     because a scenario can set a longer benchmark than ``--duration`` accepts.
     """
     minutes = _read_variables(repository.recorders_defaults / "benchmark.yaml")[DURATION_VARIABLE]
-    if scenario_id is not None:
-        scenario_variables = _read_variables(repository.scenarios / str(scenario_id) / "extra_variables.yaml")
-        minutes = scenario_variables.get(DURATION_VARIABLE, minutes)
+    extra_variables_file = repository.scenario_extra_variables_file(scenario_id) if scenario_id is not None else None
+    if extra_variables_file is not None:
+        minutes = _read_variables(extra_variables_file).get(DURATION_VARIABLE, minutes)
     return max(MIN_DURATION_MINUTES, int(minutes))
 
 
@@ -102,9 +103,8 @@ def generate_kubeconfig_command(
         known = known_scenario_ids(repository.scenarios)
         if str(scenario_id) not in known:
             exit_not_found("Scenario", str(scenario_id), known, "itbench list scenarios")
-        scenario_path = repository.scenarios / str(scenario_id) / "scenario.yaml"
-        if not scenario_path.is_file():
-            fail(f"[red]Scenario {scenario_id} has no scenario.yaml at {scenario_path}[/red]")
+        if repository.scenario_file(scenario_id) is None:
+            fail(f"[red]Scenario {scenario_id} has no scenario.yaml in {repository.scenarios}[/red]")
         # stderr, so that the kubeconfig printed on stdout stays valid YAML.
         err_console.print(f"[dim]Loaded configuration from scenario {scenario_id}[/dim]")
 

@@ -14,7 +14,7 @@
     _target_container: >-
       {{
         faults_target_workload.resources[0].spec.template.spec.containers |
-        ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
+        ansible.builtin.random(seed=faults_random_injection_seed)
       }}
   block:
     - name: Update workload containers
@@ -33,7 +33,7 @@
                     name: "{{ _target_container.name }}"
         state: patched
       vars:
-        _release_candidate: "{{ 10 | ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection) }}"
+        _release_candidate: "{{ 10 | ansible.builtin.random(seed=faults_random_injection_seed) }}"
 
     - name: Write injection record
       ansible.builtin.copy:

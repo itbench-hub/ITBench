@@ -54,6 +54,33 @@ Undeploy runs in the reverse order of deploy: applications, agents, recorders, t
 
 The Argo `itbench-scenario-execution` WorkflowTemplate runs this same sequence through the CLI against one registered environment cluster, so a benchmark trial is not a separate code path.
 
+## Workspace
+
+Everything a trial writes goes under `$HOME/.itbench/`:
+
+```text
+~/.itbench/
+├── passwords/vault                          # Ansible vault password
+└── runs/<run>/<scenario>/<trial>/
+    ├── .ansible/                            # ansible-runner output and generated passwords (never synced to S3)
+    ├── <group>-fault/duration.json          # written by manage_faults.yaml
+    ├── <recorder volume name>/              # written by the recorders export
+    ├── topology-salt                        # copied from .ansible by export records
+    └── ground-truth.yaml                    # written by generate ground-truth
+```
+
+Three keys pick the directory. Every command that works on a trial takes them as options or environment variables:
+
+| Option | Environment variable | Default |
+|---|---|---|
+| `--run` | `ITBENCH_RUN_ID` | the nil UUID, `00000000-0000-0000-0000-000000000000` |
+| `--scenario` | `ITBENCH_SCENARIO` | `default` |
+| `--trial` | `ITBENCH_TRIAL` | `1` |
+
+A run is one scenario over one or more trials. `schedule benchmark` creates a run ID (or takes `--run`) and every Argo step receives the three keys through the environment, with the workflow volume mounted at `/home/itbench/.itbench`. `inject faults` requires `--scenario`.
+
+Building a run or trial in Python (`itbench.run.ITBenchRun`, `ITBenchTrial`) never creates directories. The playbooks create them. The ClickHouse, MCP, Bank of Anthos and topology-salt secrets are generated once per trial by the `password` lookup and stored in `.ansible`, so a redeploy of the same trial reuses them. Inside Ansible the directory is `itbench_trial_directory`; it falls back to the default trial when `trial_directory` is not passed (Molecule, direct `ansible-playbook`).
+
 ## Faults and waiters
 
 `manage_faults.yaml` takes three lists, built from a scenario by the CLI: `pre_injection_tasks`, `injection_tasks` and `post_injection_tasks`.

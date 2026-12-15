@@ -16,8 +16,6 @@
         kind: PriorityClass
         metadata:
           labels:
-            "app.kubernetes.io/managed-by": ansible
-            "app.kubernetes.io/part-of": itbench
             "itbench.io/layer": application
           name: application-critical
         description: High priority class for application workloads
@@ -27,8 +25,6 @@
         kind: PriorityClass
         metadata:
           labels:
-            "app.kubernetes.io/managed-by": ansible
-            "app.kubernetes.io/part-of": itbench
             "itbench.io/layer": application
           name: application-non-critical
         description: Lower priority class for application workloads
@@ -64,7 +60,7 @@
     _target_node: >-
       {{
         query("kubernetes.core.k8s", api_version= "v1", kind="Node", label_selector="itbench.io/sandbox=true") |
-        ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
+        ansible.builtin.random(seed=faults_random_injection_seed)
       }}
     _target_replicas: 2
   block:

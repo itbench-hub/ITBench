@@ -98,48 +98,28 @@
         src: "{{ [role_path, 'files', 'kustomize', 'bank_of_anthos', 'overlay'] | ansible.builtin.path_join }}/"
 
     # The passwords in overlay/secrets/*.env are placeholders that keep the overlay renderable on its
-    # own. They are replaced in this temporary copy with passwords derived from the password seed.
+    # own. They are replaced in this temporary copy with the passwords kept in the trial directory.
     # The demo login password stays as it is: the demo user is loaded with a fixed hash of it.
     - name: Set the database passwords in the Kustomize overlay
       ansible.builtin.lineinfile:
-        line: "{{ item.key }}={{ item.password }}"
+        line: "{{ kustomize_file.key }}={{ kustomize_file.value }}"
         mode: "0600"
-        path: "{{ [applications_bank_of_anthos_install_directory.path, 'overlay', 'secrets', item.file] | ansible.builtin.path_join }}"
-        regexp: "^{{ item.key }}="
+        path: "{{ [applications_bank_of_anthos_install_directory.path, 'overlay', 'secrets', kustomize_file.name] | ansible.builtin.path_join }}"
+        regexp: "^{{ kustomize_file.key }}="
       loop:
-        - file: accounts-db-config.env
-          key: POSTGRES_PASSWORD # pragma: allowlist secret
-          password: "{{ _accounts_database_password }}" # pragma: allowlist secret
-        - file: ledger-db-config.env
-          key: POSTGRES_PASSWORD # pragma: allowlist secret
-          password: "{{ _ledger_database_password }}" # pragma: allowlist secret
-        - file: ledger-db-config.env
-          key: SPRING_DATASOURCE_PASSWORD # pragma: allowlist secret
-          password: "{{ _ledger_database_password }}" # pragma: allowlist secret
+        - key: POSTGRES_PASSWORD # pragma: allowlist secret
+          name: accounts-db-config.env
+          value: "{{ applications_bank_of_anthos_accounts_database_password }}"
+        - key: POSTGRES_PASSWORD # pragma: allowlist secret
+          name: ledger-db-config.env
+          value: "{{ applications_bank_of_anthos_ledger_database_password }}"
+        - key: SPRING_DATASOURCE_PASSWORD # pragma: allowlist secret
+          name: ledger-db-config.env
+          value: "{{ applications_bank_of_anthos_ledger_database_password }}"
       loop_control:
-        label: "{{ item.file }}/{{ item.key }}"
+        label: "{{ kustomize_file.name }}/{{ kustomize_file.key }}"
+        loop_var: kustomize_file
       no_log: true
-      vars:
-        _accounts_database_password: >- # pragma: allowlist secret
-          {{
-            lookup(
-              "ansible.builtin.password",
-              "/dev/null",
-              chars=["ascii_letters", "digits"],
-              length=32,
-              seed=itbench_randomizer_seeds.password_generation ~ "boa_accounts"
-            )
-          }}
-        _ledger_database_password: >- # pragma: allowlist secret
-          {{
-            lookup(
-              "ansible.builtin.password",
-              "/dev/null",
-              chars=["ascii_letters", "digits"],
-              length=32,
-              seed=itbench_randomizer_seeds.password_generation ~ "boa_ledger"
-            )
-          }}
 
     # NOTE: The module is not asked to wait, because it creates and waits on resources one at a time.
     #       The services depend on the databases, so waiting on one resource before the rest exist

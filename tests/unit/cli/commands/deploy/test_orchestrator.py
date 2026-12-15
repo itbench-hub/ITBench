@@ -3,18 +3,11 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from click.testing import CliRunner
 
 from itbench.cli.commands.deploy.orchestrator import deploy_orchestrator
+from itbench.paths import workspace
 from itbench.utils.runner import PlaybookError
-
-
-@pytest.fixture(autouse=True)
-def _run_in_tmp_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the ``.itbench/runs`` artifacts written by the command out of the working tree."""
-    monkeypatch.chdir(tmp_path)
 
 
 def test_deploy_orchestrator_success() -> None:
@@ -36,7 +29,7 @@ def test_deploy_orchestrator_success() -> None:
     assert kwargs["verbose"] is False
 
 
-def test_deploy_orchestrator_writes_extra_vars_into_the_run_directory(tmp_path: Path) -> None:
+def test_deploy_orchestrator_writes_extra_vars_into_the_default_trial() -> None:
     runner = CliRunner()
 
     with patch("itbench.cli.playbook.run_playbook") as mock_run:
@@ -44,8 +37,8 @@ def test_deploy_orchestrator_writes_extra_vars_into_the_run_directory(tmp_path: 
 
         runner.invoke(deploy_orchestrator, ["--kubeconfig", "/kube.conf"])
 
-    run_id = mock_run.call_args.kwargs["run_id"]
-    assert (tmp_path / ".itbench" / "runs" / run_id / "extra_vars.json").is_file()
+    invocation_id = mock_run.call_args.kwargs["invocation_id"]
+    assert (workspace.run().trial().invocations_directory / invocation_id / "extra_vars.json").is_file()
 
 
 def test_deploy_orchestrator_verbose_streams_ansible_output() -> None:

@@ -10,7 +10,8 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from itbench.cli.render import console, detail_format_option, emit_structured, err_console, exit_not_found
+from itbench.cli.options import detail_format_option
+from itbench.cli.render import console, emit_structured, err_console, exit_not_found
 from itbench.paths import repository
 from itbench.utils.scenarios import known_scenario_ids
 
@@ -113,8 +114,7 @@ def explain_scenario(scenario_id: str, output_format: str) -> None:
     if scenario_id not in known:
         exit_not_found("Scenario", scenario_id, known, "itbench list scenarios")
 
-    scenario_dir = repository.scenarios / scenario_id
-    data = _load_mapping(scenario_dir / "scenario.yaml")
+    data = _load_mapping(repository.scenarios / scenario_id / "scenario.yaml")
 
     if output_format != "text":
         emit_structured({"id": scenario_id, **data}, output_format)

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from itbench.cli.playbook import run_step
+from itbench.paths import workspace
 from itbench.utils.runner import PlaybookError
 
 
@@ -17,7 +18,7 @@ def _run(verbose: bool = False) -> None:
         status="Working…",
         failure="My step",
         verbose=verbose,
-        run_id="abc",
+        invocation_id="abc",
     )
 
 
@@ -26,8 +27,31 @@ def test_run_step_passes_arguments_to_the_runner() -> None:
         _run(verbose=True)
 
     mock_run.assert_called_once_with(
-        playbook="my.yaml", extra_vars={"k": "v"}, tags=["install"], run_id="abc", verbose=True, kubeconfig=None
+        playbook="my.yaml",
+        extra_vars={"k": "v"},
+        tags=["install"],
+        invocation_id="abc",
+        verbose=True,
+        kubeconfig=None,
+        trial=None,
     )
+
+
+def test_run_step_passes_the_trial_to_the_runner() -> None:
+    trial = workspace.run().trial(2)
+
+    with patch("itbench.cli.playbook.run_playbook", return_value=MagicMock()) as mock_run:
+        run_step(
+            playbook="my.yaml",
+            extra_vars={},
+            tags=[],
+            status="Working…",
+            failure="My step",
+            verbose=True,
+            trial=trial,
+        )
+
+    assert mock_run.call_args.kwargs["trial"] is trial
 
 
 def test_run_step_shows_spinner_unless_verbose() -> None:

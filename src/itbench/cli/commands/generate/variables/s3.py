@@ -12,7 +12,7 @@ from itbench.paths import repository
 
 def _output_path() -> Path:
     """Location of the S3 group_vars file in the repository."""
-    return repository.group_vars / "storage" / "s3.yaml"
+    return repository.group_vars_file("storage", "s3")
 
 
 def _prompt() -> dict[str, str]:

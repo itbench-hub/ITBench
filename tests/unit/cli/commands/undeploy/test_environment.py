@@ -8,51 +8,30 @@ from unittest.mock import MagicMock, call, patch
 from click.testing import CliRunner
 
 from itbench.cli.commands.undeploy.environment import undeploy_environment
+from itbench.paths import workspace
 from itbench.utils.runner import PlaybookError
 
-_APPLICATIONS_STEP = call(
-    playbook="manage_environment.yaml",
-    extra_vars={
-        "environment_application_management_enabled": True,
-    },
-    tags=["uninstall"],
-    run_id=None,
-    verbose=False,
-    kubeconfig="/kube.conf",
-)
 
-_AGENTS_STEP = call(
-    playbook="manage_environment.yaml",
-    extra_vars={
-        "environment_agent_management_enabled": True,
-    },
-    tags=["uninstall"],
-    run_id=None,
-    verbose=False,
-    kubeconfig="/kube.conf",
-)
+def _step(variable: str, trial_number: int = 1) -> call:
+    """The call that runs the uninstall step enabled by *variable*, on the default run."""
+    return call(
+        playbook="manage_environment.yaml",
+        extra_vars={variable: True},
+        tags=["uninstall"],
+        invocation_id=None,
+        verbose=False,
+        kubeconfig="/kube.conf",
+        trial=workspace.run().trial(trial_number),
+    )
 
-_RECORDERS_STEP = call(
-    playbook="manage_environment.yaml",
-    extra_vars={
-        "environment_recorder_management_enabled": True,
-    },
-    tags=["uninstall"],
-    run_id=None,
-    verbose=False,
-    kubeconfig="/kube.conf",
-)
 
-_TOOLS_STEP = call(
-    playbook="manage_environment.yaml",
-    extra_vars={
-        "environment_tool_management_enabled": True,
-    },
-    tags=["uninstall"],
-    run_id=None,
-    verbose=False,
-    kubeconfig="/kube.conf",
-)
+def _all_steps(trial_number: int = 1) -> list[call]:
+    return [
+        _step("environment_application_management_enabled", trial_number),
+        _step("environment_agent_management_enabled", trial_number),
+        _step("environment_recorder_management_enabled", trial_number),
+        _step("environment_tool_management_enabled", trial_number),
+    ]
 
 
 def test_undeploy_environment_with_yes_flag_success() -> None:
@@ -65,7 +44,19 @@ def test_undeploy_environment_with_yes_flag_success() -> None:
 
     assert result.exit_code == 0
     assert "Environment undeployed successfully" in result.output
-    assert mock_run.call_args_list == [_APPLICATIONS_STEP, _AGENTS_STEP, _RECORDERS_STEP, _TOOLS_STEP]
+    assert mock_run.call_args_list == _all_steps()
+
+
+def test_undeploy_environment_works_on_the_given_trial() -> None:
+    runner = CliRunner()
+
+    with patch("itbench.cli.playbook.run_playbook") as mock_run:
+        mock_run.return_value = MagicMock()
+
+        result = runner.invoke(undeploy_environment, ["-y", "--trial", "3", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 0
+    assert mock_run.call_args_list == _all_steps(trial_number=3)
 
 
 def test_undeploy_environment_prompt_confirmed(terminal_input: io.BytesIO) -> None:
@@ -135,7 +126,7 @@ def test_undeploy_environment_only_applications_leaves_agents_and_tools(terminal
         )
 
     assert result.exit_code == 0
-    assert mock_run.call_args_list == [_APPLICATIONS_STEP]
+    assert mock_run.call_args_list == [_step("environment_application_management_enabled")]
     assert mock_confirm.call_args.args[0] == "Are you sure you want to undeploy the environment applications?"
 
 

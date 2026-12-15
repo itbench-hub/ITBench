@@ -57,6 +57,7 @@
                             [
                               recorders_storage_s3_bucket,
                               recorders_storage_s3_directory,
+                              itbench_trial_path,
                               recorder_persistent_volume_claim
                             ] | ansible.builtin.path_join
                           )
@@ -115,14 +116,12 @@
           type: Complete
         wait_timeout: 300
 
-- name: Export recorded data to local storage
-  when:
-    - storage_localhost_directory is ansible.builtin.defined
+- name: Export recorded data to the trial directory
   block:
     - name: Create local directory for exported data
       ansible.builtin.file:
         mode: "0755"
-        path: "{{ [storage_localhost_directory, recorder_persistent_volume_claim] | ansible.builtin.path_join }}"
+        path: "{{ [itbench_trial_directory, recorder_persistent_volume_claim] | ansible.builtin.path_join }}"
         state: directory
       register: recorders_local_directory
 

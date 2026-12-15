@@ -3,7 +3,8 @@
 import click
 
 from itbench.cli.commands.list._usage import USAGE_COLUMN, add_usage, usage_option
-from itbench.cli.render import Column, format_option, render_rows
+from itbench.cli.options import format_option
+from itbench.cli.render import Column, render_rows
 from itbench.models.application import APPLICATION_CATALOG
 
 _COLUMNS = [

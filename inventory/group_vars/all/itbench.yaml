@@ -7,22 +7,28 @@ itbench_namespaces:
   operators: itbench-operators
   system: itbench-system
 
-itbench_randomizer_seeds:
-  fault_injection: >-
-    {{
-      lookup("ansible.builtin.env", "ITBENCH_FAULT_SEED") |
-      ansible.builtin.default(now(utc=true).timestamp(), true) |
-      ansible.builtin.int
-    }}
-  password_generation: >-
-    {{
-      lookup("ansible.builtin.env", "ITBENCH_PASSWORD_SEED") |
-      ansible.builtin.default("itbench", true)
-    }}
+# `itbench` passes `trial_directory`, `trial_run_id`, `trial_scenario` and `trial_number`. Direct `ansible-playbook`
+# and Molecule runs use the default trial. `itbench_trial_path` is the trial below the runs directory, and the S3 prefix.
+itbench_trial_path: >-
+  {{
+    [
+      trial_run_id | ansible.builtin.default("00000000-0000-0000-0000-000000000000", true),
+      trial_scenario | ansible.builtin.default("default", true),
+      trial_number | ansible.builtin.default(1, true) | ansible.builtin.string
+    ] | ansible.builtin.path_join
+  }}
 
-itbench_storage:
-  localhost:
-    directory: "{{ lookup('ansible.builtin.env', 'ITBENCH_LOCALHOST_DIRECTORY', default=undef()) }}"
+itbench_trial_directory: >-
+  {{
+    trial_directory |
+    ansible.builtin.default(
+      [ansible_facts.env.HOME, ".itbench", "runs", itbench_trial_path] | ansible.builtin.path_join,
+      true
+    )
+  }}
+
+# File-backed passwords of the trial: the first lookup writes the value, later lookups read it back.
+itbench_password_directory: "{{ [itbench_trial_directory, '.ansible', 'passwords'] | ansible.builtin.path_join }}"
 
 itbench_argo_workflows:
   namespace: itbench-argo-worklows
@@ -37,76 +43,16 @@ itbench_clickhouse_databases:
     users:
       admin:
         name: admin
-        password: >- # pragma: allowlist secret
-          {{
-            lookup(
-              "ansible.builtin.password",
-              "/dev/null",
-              chars=["ascii_letters", "digits"],
-              length=32,
-              seed=itbench_randomizer_seeds.password_generation ~ "cu0"
-            )
-          }}
       agent:
         name: agent
-        password: >- # pragma: allowlist secret
-          {{
-            lookup(
-              "ansible.builtin.password",
-              "/dev/null",
-              chars=["ascii_letters", "digits"],
-              length=32,
-              seed=itbench_randomizer_seeds.password_generation ~ "cu1"
-            )
-          }}
       jaeger:
         name: itbench-jaeger
-        password: >- # pragma: allowlist secret
-          {{
-            lookup(
-              "ansible.builtin.password",
-              "/dev/null",
-              chars=["ascii_letters", "digits"],
-              length=32,
-              seed=itbench_randomizer_seeds.password_generation ~ "cu2"
-            )
-          }}
       observability:
         name: itbench-observability
-        password: >- # pragma: allowlist secret
-          {{
-            lookup(
-              "ansible.builtin.password",
-              "/dev/null",
-              chars=["ascii_letters", "digits"],
-              length=32,
-              seed=itbench_randomizer_seeds.password_generation ~ "cu3"
-            )
-          }}
       recorder:
         name: itbench-recorder
-        password: >- # pragma: allowlist secret
-          {{
-            lookup(
-              "ansible.builtin.password",
-              "/dev/null",
-              chars=["ascii_letters", "digits"],
-              length=32,
-              seed=itbench_randomizer_seeds.password_generation ~ "cu4"
-            )
-          }}
       topology:
         name: itbench-topology
-        password: >- # pragma: allowlist secret
-          {{
-            lookup(
-              "ansible.builtin.password",
-              "/dev/null",
-              chars=["ascii_letters", "digits"],
-              length=32,
-              seed=itbench_randomizer_seeds.password_generation ~ "cu5"
-            )
-          }}
 
 itbench_data_recorders:
   clickhouse:
@@ -129,10 +75,9 @@ itbench_kubernetes_gateways:
       {{
         lookup(
           "ansible.builtin.password",
-          "/dev/null",
+          [itbench_password_directory, "mcp-token"] | ansible.builtin.path_join,
           chars=["ascii_letters", "digits"],
-          length=32,
-          seed=itbench_randomizer_seeds.password_generation ~ "mcp_token"
+          length=32
         )
       }}
 

@@ -4,7 +4,8 @@ import click
 
 from rich.markup import escape
 
-from itbench.cli.render import console, fail, kubeconfig_option
+from itbench.cli.options import kubeconfig_option
+from itbench.cli.render import console, fail
 from itbench.utils.cluster import configure_environment
 
 

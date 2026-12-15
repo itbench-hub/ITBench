@@ -8,7 +8,8 @@ import click
 from rich.markup import escape
 
 from itbench.cli.commands.list._usage import USAGE_COLUMN, add_usage, usage_option
-from itbench.cli.render import Column, format_option, render_rows
+from itbench.cli.options import format_option
+from itbench.cli.render import Column, render_rows
 from itbench.models.fault import FAULT_CATALOG
 
 

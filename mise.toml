@@ -14,10 +14,15 @@ python = "3.14.10"
 [tasks."generate:vault:password"]
 description = "Generate a random Ansible Vault password file if it does not exist"
 run = """
-if [ ! -f ~/.itbench-vault-password ]; then
-    uv run python -c "import secrets; print(secrets.token_urlsafe(32))" > ~/.itbench-vault-password
-    chmod 600 ~/.itbench-vault-password
-    echo "Created ~/.itbench-vault-password"
+mkdir -p ~/.itbench/passwords
+if [ -f ~/.itbench-vault-password ] && [ ! -f ~/.itbench/passwords/vault ]; then
+    mv ~/.itbench-vault-password ~/.itbench/passwords/vault
+    echo "Moved ~/.itbench-vault-password to ~/.itbench/passwords/vault"
+fi
+if [ ! -f ~/.itbench/passwords/vault ]; then
+    uv run python -c "import secrets; print(secrets.token_urlsafe(32))" > ~/.itbench/passwords/vault
+    chmod 600 ~/.itbench/passwords/vault
+    echo "Created ~/.itbench/passwords/vault"
 fi
 """
 

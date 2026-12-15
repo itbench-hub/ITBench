@@ -2,8 +2,9 @@
 
 import click
 
+from itbench.cli.options import kubeconfig_option, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import confirm_or_cancel, console, kubeconfig_option, verbose_option
+from itbench.cli.render import confirm_or_cancel, console
 
 
 @click.command(name="orchestrator", help="Undeploy the Argo orchestration stack from the cluster.")

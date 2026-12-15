@@ -1,7 +1,8 @@
 """Shared output helpers for ITBench CLI commands.
 
 Commands build plain row dictionaries once and hand them to :func:`render_rows`, which
-renders either a Rich table or machine-readable JSON / YAML.
+renders either a Rich table or machine-readable JSON / YAML. Command line options live in
+:mod:`itbench.cli.options`.
 """
 
 import difflib
@@ -23,57 +24,6 @@ from rich.table import Table
 
 console = Console()
 err_console = Console(stderr=True)
-
-OUTPUT_FORMATS = ("table", "json", "yaml")
-
-
-DETAIL_FORMATS = ("text", "json", "yaml")
-
-
-def detail_format_option[F: Callable[..., Any]](func: F) -> F:
-    """Add a ``--format`` option for single-item commands (passed as ``output_format``)."""
-    return click.option(
-        "--format",
-        "output_format",
-        type=click.Choice(DETAIL_FORMATS),
-        default="text",
-        show_default=True,
-        help="Output format.",
-    )(func)
-
-
-def format_option[F: Callable[..., Any]](func: F) -> F:
-    """Add a ``--format`` option (passed to the command as ``output_format``)."""
-    return click.option(
-        "--format",
-        "output_format",
-        type=click.Choice(OUTPUT_FORMATS),
-        default="table",
-        show_default=True,
-        help="Output format.",
-    )(func)
-
-
-def kubeconfig_option[F: Callable[..., Any]](func: F) -> F:
-    """Add a required ``--kubeconfig`` option that falls back to ``$KUBECONFIG``."""
-    return click.option(
-        "--kubeconfig",
-        required=True,
-        envvar="KUBECONFIG",
-        metavar="PATH",
-        help="Path to kubeconfig file.",
-    )(func)
-
-
-def verbose_option[F: Callable[..., Any]](func: F) -> F:
-    """Add a ``-v/--verbose`` flag that streams the Ansible output instead of showing a spinner."""
-    return click.option(
-        "-v",
-        "--verbose",
-        is_flag=True,
-        default=False,
-        help="Stream the Ansible output instead of showing a spinner.",
-    )(func)
 
 
 @dataclass(frozen=True)

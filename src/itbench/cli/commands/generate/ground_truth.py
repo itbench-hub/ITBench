@@ -6,7 +6,9 @@ import click
 
 from rich.markup import escape
 
+from itbench.cli.options import trial_options
 from itbench.cli.render import console, dump_structured, fail
+from itbench.run import ITBenchTrial
 from itbench.utils.ground_truth import GroundTruthError, derive_ground_truth
 
 DEFAULT_OUTPUT_NAME = "ground-truth.yaml"
@@ -15,24 +17,18 @@ DEFAULT_OUTPUT_NAME = "ground-truth.yaml"
 @click.command(
     name="ground-truth",
     help=(
-        "Derive the ground truth of a run from the injection records `itbench inject faults` wrote and the "
-        "Kubernetes topology `itbench export records` wrote, both to the local storage directory. "
+        "Derive the ground truth of a trial from the injection records `itbench inject faults` wrote and the "
+        "Kubernetes topology `itbench export records` wrote, both to the trial directory. "
         "Reads files only and never contacts a cluster."
     ),
 )
-@click.option(
-    "--records",
-    "records_path",
-    required=True,
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="Local storage directory that holds the `<group>-fault` directories and the exported records.",
-)
+@trial_options()
 @click.option(
     "--output",
     "output_path",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
-    help=f"File to write. Defaults to {DEFAULT_OUTPUT_NAME} in the local storage directory.",
+    help=f"File to write. Defaults to {DEFAULT_OUTPUT_NAME} in the trial directory.",
 )
 @click.option(
     "--format",
@@ -42,14 +38,16 @@ DEFAULT_OUTPUT_NAME = "ground-truth.yaml"
     show_default=True,
     help="Format of the file.",
 )
-def generate_ground_truth_command(records_path: Path, output_path: Path | None, output_format: str) -> None:
-    """Write one ground truth file for the run recorded under --records."""
+def generate_ground_truth_command(trial: ITBenchTrial, output_path: Path | None, output_format: str) -> None:
+    """Write one ground truth file for the trial."""
+    if not trial.directory.is_dir():
+        fail(f"[red]Trial directory {escape(str(trial.directory))} does not exist.[/red]")
     try:
-        ground_truth = derive_ground_truth(records_path)
+        ground_truth = derive_ground_truth(trial.directory)
     except GroundTruthError as exc:
         fail(f"[red]{escape(str(exc))}[/red]")
 
-    target = output_path or records_path / DEFAULT_OUTPUT_NAME
+    target = output_path or trial.directory / DEFAULT_OUTPUT_NAME
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
         dump_structured(ground_truth.model_dump(mode="json", by_alias=True), output_format) + "\n", encoding="utf-8"

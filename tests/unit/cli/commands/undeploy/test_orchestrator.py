@@ -25,9 +25,10 @@ def test_undeploy_orchestrator_with_yes_flag_success() -> None:
         playbook="manage_orchestrator.yaml",
         extra_vars={},
         tags=["uninstall"],
-        run_id=None,
+        invocation_id=None,
         verbose=False,
         kubeconfig="/kube.conf",
+        trial=None,
     )
 
 

@@ -1,5 +1,7 @@
 """Tests for the schedule benchmark CLI command."""
 
+import uuid
+
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -8,13 +10,8 @@ import pytest
 from click.testing import CliRunner
 
 from itbench.cli.commands.schedule.benchmark import schedule_benchmark
+from itbench.paths import workspace
 from itbench.utils.runner import PlaybookError
-
-
-@pytest.fixture(autouse=True)
-def _run_in_tmp_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the ``.itbench/runs`` artifacts written by the command out of the working tree."""
-    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture(autouse=True)
@@ -36,12 +33,49 @@ def test_schedule_benchmark_success_with_defaults() -> None:
     assert kwargs["playbook"] == "manage_orchestrator.yaml"
     assert kwargs["tags"] == ["schedule"]
     assert kwargs["extra_vars"] == {
+        "argo_run_id": kwargs["extra_vars"]["argo_run_id"],
         "argo_benchmark_scenario": "5",
         "argo_benchmark_trials": 1,
         "argo_benchmark_variant": "full",
     }
     assert kwargs["kubeconfig"] == "/kube.conf"
     assert kwargs["verbose"] is False
+
+
+def test_schedule_benchmark_creates_a_new_run_on_every_call() -> None:
+    run_ids = []
+    for _ in range(2):
+        with patch("itbench.cli.playbook.run_playbook") as mock_run:
+            mock_run.return_value = MagicMock()
+            CliRunner().invoke(schedule_benchmark, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
+        run_ids.append(mock_run.call_args.kwargs["extra_vars"]["argo_run_id"])
+
+    assert run_ids[0] != run_ids[1]
+    assert [str(uuid.UUID(run_id)) for run_id in run_ids] == run_ids
+
+
+def test_schedule_benchmark_uses_the_given_run() -> None:
+    run_id = uuid.uuid4()
+
+    with patch("itbench.cli.playbook.run_playbook") as mock_run:
+        mock_run.return_value = MagicMock()
+
+        result = CliRunner().invoke(
+            schedule_benchmark, ["--scenario", "5", "--run", str(run_id), "--kubeconfig", "/kube.conf"]
+        )
+
+    assert result.exit_code == 0
+    assert mock_run.call_args.kwargs["extra_vars"]["argo_run_id"] == str(run_id)
+
+
+def test_schedule_benchmark_rejects_a_run_that_is_not_a_uuid() -> None:
+    with patch("itbench.cli.playbook.run_playbook") as mock_run:
+        result = CliRunner().invoke(
+            schedule_benchmark, ["--scenario", "5", "--run", "../x", "--kubeconfig", "/kube.conf"]
+        )
+
+    assert result.exit_code == 2
+    mock_run.assert_not_called()
 
 
 def test_schedule_benchmark_passes_trials_and_variant() -> None:
@@ -60,14 +94,32 @@ def test_schedule_benchmark_passes_trials_and_variant() -> None:
     assert extra_vars["argo_benchmark_variant"] == "setup"
 
 
-def test_schedule_benchmark_writes_extra_vars_into_the_run_directory(tmp_path: Path) -> None:
+def test_schedule_benchmark_passes_seed_when_given() -> None:
+    with patch("itbench.cli.playbook.run_playbook") as mock_run:
+        mock_run.return_value = MagicMock()
+
+        result = CliRunner().invoke(
+            schedule_benchmark, ["--scenario", "5", "--seed", "1234", "--kubeconfig", "/kube.conf"]
+        )
+
+    assert result.exit_code == 0
+    assert mock_run.call_args.kwargs["extra_vars"]["argo_benchmark_fault_injection_seed"] == 1234
+
+
+def test_schedule_benchmark_rejects_non_integer_seed() -> None:
+    result = CliRunner().invoke(schedule_benchmark, ["--scenario", "5", "--seed", "abc", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 2
+
+
+def test_schedule_benchmark_writes_extra_vars_into_the_default_trial() -> None:
     with patch("itbench.cli.playbook.run_playbook") as mock_run:
         mock_run.return_value = MagicMock()
 
         CliRunner().invoke(schedule_benchmark, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
 
-    run_id = mock_run.call_args.kwargs["run_id"]
-    assert (tmp_path / ".itbench" / "runs" / run_id / "extra_vars.json").is_file()
+    invocation_id = mock_run.call_args.kwargs["invocation_id"]
+    assert (workspace.run().trial().invocations_directory / invocation_id / "extra_vars.json").is_file()
 
 
 def test_schedule_benchmark_verbose_streams_ansible_output() -> None:

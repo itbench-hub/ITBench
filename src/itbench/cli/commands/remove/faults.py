@@ -2,15 +2,18 @@
 
 import click
 
+from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import console, kubeconfig_option, verbose_option
-from itbench.utils.runner import create_run
+from itbench.cli.render import console
+from itbench.run import ITBenchTrial
+from itbench.utils.runner import create_invocation
 
 
 @click.command(name="faults", help="Remove injected faults from the cluster.")
+@trial_options()
 @kubeconfig_option
 @verbose_option
-def remove_faults(kubeconfig: str, verbose: bool) -> None:
+def remove_faults(trial: ITBenchTrial, kubeconfig: str, verbose: bool) -> None:
     """Remove injected faults from the cluster and uncordon any cordoned worker nodes.
 
     Examples:
@@ -21,7 +24,7 @@ def remove_faults(kubeconfig: str, verbose: bool) -> None:
     """
     extra_vars: dict = {}
 
-    run_id, extra_vars_file = create_run(extra_vars)
+    invocation_id, extra_vars_file = create_invocation(extra_vars, trial)
     console.print(f"[dim]Extra variables written to {extra_vars_file}[/dim]", soft_wrap=True)
 
     run_step(
@@ -31,8 +34,9 @@ def remove_faults(kubeconfig: str, verbose: bool) -> None:
         status="Removing faults…",
         failure="Fault removal",
         verbose=verbose,
-        run_id=run_id,
+        invocation_id=invocation_id,
         kubeconfig=kubeconfig,
+        trial=trial,
     )
 
     console.print("[bold green]Faults removed successfully.[/bold green]")

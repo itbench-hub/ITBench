@@ -13,6 +13,7 @@ from click.testing import CliRunner
 from kubernetes.client.exceptions import ApiException
 
 from itbench.cli.commands.generate.kubeconfig import generate_kubeconfig_command
+from itbench.paths import ITBenchRepository
 from itbench.utils.cluster import ClusterAccessBundle
 
 KUBECONFIG = {"apiVersion": "v1", "kind": "Config", "users": [{"name": "u", "user": {"token": "secret-token"}}]}
@@ -29,21 +30,20 @@ def mock_access():
 @pytest.fixture
 def scenarios(tmp_path: Path):
     """Scenarios 1-4 with a default, 30, 10 and 120 minute benchmark, and 5 without a scenario.yaml."""
+    repository = ITBenchRepository(tmp_path / "repository")
     for scenario, minutes in {"1": None, "2": 30, "3": 10, "4": 120}.items():
-        (tmp_path / scenario).mkdir()
-        (tmp_path / scenario / "scenario.yaml").write_text("faults: []\n", encoding="utf-8")
+        (repository.scenarios / scenario).mkdir(parents=True)
+        (repository.scenarios / scenario / "scenario.yaml").write_text("faults: []\n", encoding="utf-8")
         if minutes is not None:
-            (tmp_path / scenario / "extra_variables.yaml").write_text(
+            (repository.scenarios / scenario / "extra_variables.yaml").write_text(
                 f"recorders_benchmark_duration_minutes: {minutes}\n", encoding="utf-8"
             )
-    (tmp_path / "5").mkdir()
-    with patch("itbench.cli.commands.generate.kubeconfig.repository") as repository:
-        repository.scenarios = tmp_path
-        repository.recorders_defaults = tmp_path / "defaults"
-        (tmp_path / "defaults").mkdir()
-        (tmp_path / "defaults" / "benchmark.yaml").write_text(
-            "recorders_benchmark_duration_minutes: 15\n", encoding="utf-8"
-        )
+    (repository.scenarios / "5").mkdir()
+    repository.recorders_defaults.mkdir(parents=True)
+    (repository.recorders_defaults / "benchmark.yaml").write_text(
+        "recorders_benchmark_duration_minutes: 15\n", encoding="utf-8"
+    )
+    with patch("itbench.cli.commands.generate.kubeconfig.repository", repository):
         yield tmp_path
 
 
