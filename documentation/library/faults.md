@@ -4,6 +4,7 @@ All benchmark faults available in ITBench.
 
 | Slug | Name | Platform | Tags | Alerts | Description |
 | ---- | ---- | -------- | ---- | ------ | ----------- |
+| `connection-storm-kubernetes-service` | Connection Storm Kubernetes Service | Kubernetes | Deployment, Networking, Performance | HighRequestLatency, HighRequestErrorRate | This fault deploys a load generator that opens a storm of concurrent connections and requests to a target Service, saturating the Service's backing pods. |
 | `cordoned-kubernetes-worker-node` | Cordoned Kubernetes Worker Node | Kubernetes | Deployment, Performance | KubePodNotReady | This fault places a workload on a node and prevents it from scaling by blocking all new scheduling attempts. |
 | `corrupted-kubernetes-secret-credentials` | Corrupted Kubernetes Secret Credentials | Kubernetes | Authentication, Deployment | HighRequestErrorRate | This fault corrupts a Kubernetes Secret by replacing its data with invalid credentials,  simulating real-world incidents where secret rotation failures, registry authentication issues,  or Vault access problems cause service outages. |
 | `crashing-kubernetes-workload-init-container` | Crashing Kubernetes Workload Init Container | Kubernetes | Code, Deployment, Performance | KubeContainerWaiting | This fault injects an init container that crashes due to a bad script. |
