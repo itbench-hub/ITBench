@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=../../../schemas/json/library/scenario.json
+---
+environment:
+  applications:
+    - id: bank-of-anthos
+  domains:
+    - sre
+faults:
+  - injections:
+      - id: startup-connection-storm-kubernetes-workload
+        targets:
+          - kubernetes:
+              apiVersion: apps/v1
+              kind: Deployment
+              name: userservice
+              namespace: bank-of-anthos
+          - kubernetes:
+              apiVersion: v1
+              kind: Service
+              name: accounts-db
+              namespace: bank-of-anthos
+    waitFor:
+      postInjection:
+        - id: delete-workload-pods
+          workload:
+            apiVersion: apps/v1
+            kind: Deployment
+            name: userservice
+            namespace: bank-of-anthos

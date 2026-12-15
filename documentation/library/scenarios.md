@@ -33,6 +33,7 @@ All benchmark scenarios available in ITBench.
 | 114 | sre | opentelemetry-demo | deleted-kubernetes-service |
 | 116 | sre | opentelemetry-demo | degraded-etcd-database-storage |
 | 117 | sre | opentelemetry-demo | startup-connection-storm-kubernetes-workload |
+| 118 | sre | bank-of-anthos | startup-connection-storm-kubernetes-workload |
 
 ## Usage
 
