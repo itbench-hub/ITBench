@@ -1,0 +1,92 @@
+---
+- name: Retrieve {{ _service.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _service.apiVersion }}"
+    kind: "{{ _service.kind }}"
+    name: "{{ _service.name }}"
+    namespace: "{{ _service.namespace }}"
+  register: faults_target_service
+  vars:
+    _service: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Determine target Service port
+  ansible.builtin.set_fact:
+    faults_target_port: "{{ (faults_target_service.resources[0].spec.ports | ansible.builtin.first).port }}"
+
+# The load generator is created as a Deployment so the storm is sustained and scales with its replica count,
+# mirroring a workload whose every pod floods a dependency on start-up. Its settings are runtime only, so no
+# existing Kubernetes object is modified: the record lists the Deployment as the one object this fault created.
+- name: Create connection storm load generator
+  kubernetes.core.k8s:
+    resource_definition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: "{{ faults_target_service.resources[0].metadata.name }}-connection-storm"
+        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
+      spec:
+        replicas: 3
+        selector:
+          matchLabels:
+            "app.kubernetes.io/name": "{{ faults_target_service.resources[0].metadata.name }}-connection-storm"
+        template:
+          metadata:
+            labels:
+              "app.kubernetes.io/name": "{{ faults_target_service.resources[0].metadata.name }}-connection-storm"
+          spec:
+            containers:
+              - name: load-generator
+                image: "{{ image_ubi10_python314_minimal.reference }}"
+                command:
+                  - python3.14
+                  - -c
+                  - >-
+                    import socket, threading, time;
+                    host = {{ faults_target_service.resources[0].metadata.name | ansible.builtin.to_json }};
+                    port = {{ faults_target_port }};
+
+                    def storm():
+                        while True:
+                            try:
+                                s = socket.create_connection((host, port), timeout=1)
+                                s.sendall(b"GET / HTTP/1.1\r\nHost: %b\r\n\r\n" % host.encode())
+                            except Exception:
+                                time.sleep(0.01)
+
+                    [threading.Thread(target=storm, daemon=True).start() for _ in range(200)];
+                    while True:
+                        time.sleep(3600)
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities:
+                    drop:
+                      - ALL
+            securityContext:
+              runAsNonRoot: true
+              seccompProfile:
+                type: RuntimeDefault
+            tolerations:
+              - effect: NoSchedule
+                key: itbench.io/sandbox
+                operator: Equal
+                value: "true"
+    state: present
+    wait: true
+  register: faults_target_load_generator
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: created
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_load_generator.result.apiVersion }}"
+        kind: "{{ faults_target_load_generator.result.kind }}"
+        name: "{{ faults_target_load_generator.result.metadata.name }}"
+        namespace: "{{ faults_target_load_generator.result.metadata.namespace }}"
