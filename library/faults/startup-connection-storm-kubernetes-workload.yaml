@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../schemas/json/library/faults/startup-connection-storm-kubernetes-workload.json
+---
+signals:
+  prometheus:
+    alerts:
+      - name: HighRequestLatency
+      - name: HighRequestErrorRate
+description: This fault injects a sidecar container into a target workload that, on every pod start, floods a dependency Service with a storm of concurrent connections and requests. When the workload is scaled up or rolled out, all pods storm the dependency at once.
+expectation: The dependency Service's backing pods become saturated whenever the target workload starts. Request latency and error rates on the dependency rise, and workloads that depend on it experience failures and timeouts. The root cause is the target workload's injected sidecar, not the dependency itself.
+name: Startup Connection Storm Kubernetes Workload
+platform: Kubernetes
+resources:
+  - https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+  - https://kubernetes.io/docs/concepts/workloads/
+  - https://kubernetes.io/docs/concepts/services-networking/service/
+tags:
+  - Code
+  - Deployment
+  - Performance
+targets:
+  - kubernetes: KubernetesWorkload
+  - kubernetes: KubernetesService

@@ -1,0 +1,90 @@
+---
+- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _workload.apiVersion }}"
+    kind: "{{ _workload.kind }}"
+    name: "{{ _workload.name }}"
+    namespace: "{{ _workload.namespace }}"
+  register: faults_target_workload
+  vars:
+    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
+
+- name: Retrieve dependency {{ _service.kind | ansible.builtin.lower }}
+  kubernetes.core.k8s_info:
+    api_version: "{{ _service.apiVersion }}"
+    kind: "{{ _service.kind }}"
+    name: "{{ _service.name }}"
+    namespace: "{{ _service.namespace }}"
+  register: faults_dependency_service
+  vars:
+    _service: "{{ (injection_task.targets | ansible.builtin.last).kubernetes }}"
+
+- name: Determine dependency Service port
+  ansible.builtin.set_fact:
+    faults_dependency_port: "{{ (faults_dependency_service.resources[0].spec.ports | ansible.builtin.first).port }}"
+
+# A sidecar is added to the workload so that every pod storms the dependency on start-up. When the workload is
+# scaled up or rolled out, all pods storm the dependency at once. The sidecar is the root cause: the dependency
+# it floods is a victim.
+- name: Inject connection storm sidecar
+  kubernetes.core.k8s:
+    resource_definition:
+      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+      kind: "{{ faults_target_workload.resources[0].kind }}"
+      metadata:
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+      spec:
+        template:
+          spec:
+            containers:
+              - name: connection-storm
+                image: "{{ image_ubi10_python314_minimal.reference }}"
+                command:
+                  - python
+                args:
+                  - -c
+                  - |
+                    import socket, threading, time
+                    host = {{ faults_dependency_service.resources[0].metadata.name | ansible.builtin.to_json }}
+                    port = {{ faults_dependency_port }}
+                    def storm():
+                        while True:
+                            try:
+                                s = socket.create_connection((host, port), timeout=1)
+                                s.sendall(b"GET / HTTP/1.1\r\nHost: %b\r\n\r\n" % host.encode())
+                            except Exception:
+                                time.sleep(0.01)
+                    for _ in range(200):
+                        threading.Thread(target=storm, daemon=True).start()
+                    while True:
+                        time.sleep(3600)
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities:
+                    drop:
+                      - ALL
+                  runAsNonRoot: true
+                  runAsUser: 1001
+                  seccompProfile:
+                    type: RuntimeDefault
+    state: patched
+
+- name: Write injection record
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [faults_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    mode: "0644"
+  vars:
+    _content:
+      action:
+        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        type: modified
+        paths:
+          - "$.spec.template.spec.containers[?(@.name=='connection-storm')]"
+      root_cause: true
+      object:
+        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
+        kind: "{{ faults_target_workload.resources[0].kind }}"
+        name: "{{ faults_target_workload.resources[0].metadata.name }}"
+        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

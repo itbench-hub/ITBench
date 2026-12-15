@@ -1,0 +1,58 @@
+---
+- name: Create Kubernetes objects
+  hosts:
+    - localhost
+  tasks:
+    - name: Create namespace
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: startup-connection-storm-kubernetes-workload-test
+        state: present
+
+    - name: Create dependency service
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: dependency
+            namespace: startup-connection-storm-kubernetes-workload-test
+          spec:
+            selector:
+              "app.kubernetes.io/name": dependency
+            ports:
+              - protocol: TCP
+                port: 8080
+                targetPort: 8080
+        state: present
+
+    - name: Create target workload
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: compromised-workload
+            namespace: startup-connection-storm-kubernetes-workload-test
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                "app.kubernetes.io/name": compromised-workload
+            template:
+              metadata:
+                labels:
+                  "app.kubernetes.io/name": compromised-workload
+              spec:
+                containers:
+                  - name: server
+                    image: "{{ image_ubi10_micro.reference }}"
+                    command:
+                      - sleep
+                    args:
+                      - infinity
+        state: present
+        wait: true
