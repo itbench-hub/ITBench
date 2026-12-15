@@ -32,6 +32,7 @@ All benchmark scenarios available in ITBench.
 | 105 | sre | opentelemetry-demo | invalid-kubernetes-workload-container-command |
 | 114 | sre | opentelemetry-demo | deleted-kubernetes-service |
 | 116 | sre | opentelemetry-demo | degraded-etcd-database-storage |
+| 117 | sre | opentelemetry-demo | startup-connection-storm-kubernetes-workload |
 
 ## Usage
 
