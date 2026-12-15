@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from itbench.paths import repository
+from itbench.repository import repository
 
 BUILD_BASE = (
     repository.ansible_project / "roles" / "applications" / "files" / "kustomize" / "bank_of_anthos" / "build_base.py"

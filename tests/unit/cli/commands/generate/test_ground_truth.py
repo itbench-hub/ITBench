@@ -15,8 +15,9 @@ from click.testing import CliRunner
 
 from itbench.cli.commands.generate.ground_truth import generate_ground_truth_command
 from itbench.models.ground_truth import GroundTruth
-from itbench.paths import workspace
+from itbench.run import ITBenchRun
 from itbench.utils.ground_truth import SNAPSHOTS_DIRECTORY, TOPOLOGY_FILE
+from itbench.workspace import workspace
 
 SNAPSHOT = "2026-12-09T15-46-17.000000"
 BEFORE = "2026-12-09 15:15:47.53 +0000 UTC"
@@ -42,7 +43,7 @@ def _write_json(path: Path, content: Any) -> None:
 def _write_injection(root: Path, entry: dict[str, Any] | None, fault_id: str = FAULT_ID, *, end: bool = True) -> None:
     directory = root / "0-fault" / f"0-{fault_id}"
     _write_json(
-        root / "0-fault" / "duration.json",
+        root / "0-fault" / "summary.json",
         {"started": "2026-12-09T15:36:18Z", "ended": "2026-12-09T15:36:40Z"},
     )
     _write_json(
@@ -86,7 +87,7 @@ def _load(path: Path) -> GroundTruth:
 @pytest.fixture
 def trial_directory() -> Path:
     """The directory of the default trial, which the command reads when no trial is selected."""
-    directory = workspace.run().trial().directory
+    directory = workspace.runs.trial(ITBenchRun().trial()).directory
     directory.mkdir(parents=True)
     return directory
 
@@ -108,16 +109,16 @@ def test_writes_one_ground_truth_file_into_the_trial_directory(trial_directory: 
 
 def test_reads_the_trial_that_the_options_select() -> None:
     run_id = uuid.uuid4()
-    trial = workspace.run(run_id, 63).trial(2)
-    trial.directory.mkdir(parents=True)
-    _export_scaled_checkout(trial.directory)
+    directory = workspace.runs.trial(ITBenchRun(run_id, 63).trial(2)).directory
+    directory.mkdir(parents=True)
+    _export_scaled_checkout(directory)
 
     result = CliRunner().invoke(
         generate_ground_truth_command, ["--run", str(run_id), "--scenario", "63", "--trial", "2"]
     )
 
     assert result.exit_code == 0
-    assert (trial.directory / "ground-truth.yaml").is_file()
+    assert (directory / "ground-truth.yaml").is_file()
 
 
 def test_records_option_is_gone(trial_directory: Path, tmp_path: Path) -> None:

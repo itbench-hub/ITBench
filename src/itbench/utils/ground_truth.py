@@ -43,11 +43,11 @@ from itbench.models.ground_truth import (
     GroundTruthUnchangedKubernetesObject,
 )
 from itbench.models.injection_record import (
-    InjectionRecordDuration,
     InjectionRecordEntry,
     InjectionRecordMetadata,
     InjectionRecordStatus,
     InjectionRecordStatusType,
+    InjectionRecordSummary,
     InjectionRecordWaiterPhase,
     WaiterRecordMetadata,
 )
@@ -132,9 +132,9 @@ class RecordedWaiter:
 
 @dataclass(frozen=True)
 class RecordedFault:
-    """One ``<group>-fault/`` directory."""
+    """One ``<group>-fault/`` directory. It ends when the last of its summaries ended."""
 
-    duration: InjectionRecordDuration
+    ended: datetime
     group: int
     injections: list[RecordedInjection]
     waiters: list[RecordedWaiter]
@@ -204,9 +204,17 @@ def _read_run(directory: Path) -> RecordedRun:
 
 
 def _read_group(directory: Path, group: int) -> RecordedFault:
-    duration = directory / "duration.json"
-    if not duration.is_file():
-        raise GroundTruthError(f"The injection record {directory} has no duration.json.")
+    # A failed pre-injection waiter stops a group before the faults summary is written, so use the ones that exist.
+    candidates = [
+        directory / "summary.json",
+        directory / InjectionRecordWaiterPhase.PreInjection.value / "summary.json",
+        directory / InjectionRecordWaiterPhase.PostInjection.value / "summary.json",
+    ]
+    summaries = [path for path in candidates if path.is_file()]
+    if not summaries:
+        raise GroundTruthError(
+            f"The injection record {directory} has no summary.json, so the end of the group is unknown."
+        )
     injections = [
         RecordedInjection(metadata=_read(path / "metadata.json", InjectionRecordMetadata), run=_read_run(path))
         for _, path in _numbered(directory, _INDEXED_DIRECTORY, directories=True)
@@ -219,9 +227,8 @@ def _read_group(directory: Path, group: int) -> RecordedFault:
                 RecordedWaiter(metadata=_read(path / "metadata.json", WaiterRecordMetadata), run=_read_run(path))
                 for _, path in _numbered(phase_directory, _INDEXED_DIRECTORY, directories=True)
             ]
-    return RecordedFault(
-        duration=_read(duration, InjectionRecordDuration), group=group, injections=injections, waiters=waiters
-    )
+    ended = max(_read(path, InjectionRecordSummary).ended for path in summaries)
+    return RecordedFault(ended=ended, group=group, injections=injections, waiters=waiters)
 
 
 def read_groups(root: Path) -> list[RecordedFault]:
@@ -551,7 +558,7 @@ def _derive_injection(
     if run.status != InjectionRecordStatusType.Completed:
         return GroundTruthInjection(ended=run.ended, fault=fault, finished=False, signals=signals, started=run.started)
 
-    start, end = run.started, group.duration.ended
+    start, end = run.started, group.ended
     grouped: dict[ObjectKey, list[InjectionRecordEntry]] = defaultdict(list)
     for entry in run.entries:
         grouped[_entry_key(entry)].append(entry)

@@ -4,18 +4,16 @@ import uuid
 
 import click
 
-from itbench.cli.options import UUIDParamType, kubeconfig_option, verbose_option
+from itbench.ansible import runner
+from itbench.cli.options import ScenarioParamType, UUIDParamType, kubeconfig_option, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import console, exit_not_found
-from itbench.paths import repository
-from itbench.utils.runner import create_invocation
-from itbench.utils.scenarios import known_scenario_ids
+from itbench.cli.render import console
 
 WORKFLOW_VARIANTS = ("full", "setup", "teardown")
 
 
 @click.command(name="benchmark", help="Schedule trials of a scenario on the orchestrator.")
-@click.option("--scenario", type=click.INT, required=True, metavar="ID", help="Scenario to run.")
+@click.option("--scenario", type=ScenarioParamType(), required=True, metavar="ID", help="Scenario to run.")
 @click.option(
     "--trials",
     type=click.IntRange(min=1),
@@ -72,10 +70,6 @@ def schedule_benchmark(
         itbench schedule benchmark --scenario 5 --trials 3 --kubeconfig ~/.kube/config
         itbench schedule benchmark --scenario 5 --seed 1234 --kubeconfig ~/.kube/config
     """
-    known = known_scenario_ids(repository.scenarios)
-    if str(scenario) not in known:
-        exit_not_found("Scenario", str(scenario), known, "itbench list scenarios")
-
     extra_vars: dict[str, str | int] = {
         "argo_run_id": str(run_id or uuid.uuid4()),
         "argo_benchmark_scenario": str(scenario),
@@ -85,18 +79,9 @@ def schedule_benchmark(
     if seed is not None:
         extra_vars["argo_benchmark_fault_injection_seed"] = seed
 
-    invocation_id, extra_vars_file = create_invocation(extra_vars)
-    console.print(f"[dim]Extra variables written to {extra_vars_file}[/dim]", soft_wrap=True)
-
-    run_step(
-        playbook="manage_orchestrator.yaml",
-        extra_vars=extra_vars,
-        tags=["schedule"],
-        status="Scheduling benchmark…",
-        failure="Benchmark scheduling",
-        verbose=verbose,
-        invocation_id=invocation_id,
-        kubeconfig=kubeconfig,
+    invocation = runner.invocation(
+        "manage_orchestrator.yaml", extra_vars=extra_vars, tags=["schedule"], kubeconfig=kubeconfig
     )
+    run_step(invocation, status="Scheduling benchmark…", failure="Benchmark scheduling", verbose=verbose)
 
     console.print(f"[bold green]Scheduled {trials} trial(s) of scenario {scenario}.[/bold green]")

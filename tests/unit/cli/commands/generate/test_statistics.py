@@ -26,7 +26,7 @@ def test_generate_statistics_prints_yaml_to_stdout(tmp_path: Path, monkeypatch: 
         "1",
         yaml.safe_dump({"environment": {"domains": ["sre"]}, "faults": [{"injections": [{"id": fault_id}]}]}),
     )
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "library"))
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
 
     result = CliRunner().invoke(generate_statistics_command, [])
 
@@ -40,7 +40,7 @@ def test_generate_statistics_prints_yaml_to_stdout(tmp_path: Path, monkeypatch: 
 
 def test_generate_statistics_json_format(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_scenario(tmp_path / "library", "1", yaml.safe_dump({"faults": [{"injections": [{"id": "not-in-catalog"}]}]}))
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "library"))
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
 
     result = CliRunner().invoke(generate_statistics_command, ["--format", "json"])
 
@@ -51,7 +51,7 @@ def test_generate_statistics_json_format(tmp_path: Path, monkeypatch: pytest.Mon
 
 def test_generate_statistics_output_writes_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _write_scenario(tmp_path / "library", "1", yaml.safe_dump({"environment": {"domains": ["sre"]}}))
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "library"))
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
     target = tmp_path / "nested" / "report.json"
 
     result = CliRunner().invoke(
@@ -68,7 +68,7 @@ def test_generate_statistics_output_writes_file(tmp_path: Path, monkeypatch: pyt
 def test_generate_statistics_lists_retired_and_converted_faults_as_inactive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "library"))
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
     expected = sorted(slug for slug, fault in FAULT_CATALOG.items() if fault.is_inactive)
 
     result = CliRunner().invoke(generate_statistics_command, [])
@@ -83,7 +83,7 @@ def test_generate_statistics_reports_skipped_scenarios_on_stderr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_scenario(tmp_path / "library", "1", ": invalid: yaml: [")
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "library"))
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
 
     result = CliRunner().invoke(generate_statistics_command, [], env={"COLUMNS": "300"})
 

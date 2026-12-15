@@ -30,7 +30,7 @@ from itbench.utils.ground_truth import (
 SNAPSHOT = "2026-12-09T15-46-17.000000"
 
 # Every injection of the fixtures starts at 15:36:18, ends at 15:36:21 and writes its entries at 15:36:20.5. The group
-# ends at 15:36:40, after the post-injection waiters. Row times are written the way the recorder writes them: Go's %v
+# ends at 15:36:40, when its latest summary ended. Row times are written the way the recorder writes them: Go's %v
 # form of a time.Time.
 STARTED = "2026-12-09T15:36:18.000000Z"
 ENDED = "2026-12-09T15:36:21.000000Z"
@@ -71,8 +71,10 @@ def write_json(path: Path, content: Any) -> None:
     path.write_text(json.dumps(content), encoding="utf-8")
 
 
-def write_group(root: Path, group: int = 0, *, ended: str = GROUP_ENDED) -> None:
-    write_json(root / f"{group}-fault" / "duration.json", {"started": STARTED, "ended": ended})
+def write_group(root: Path, group: int = 0, *, ended: str = GROUP_ENDED, phase: str | None = None) -> None:
+    """Write the ``summary.json`` of the injections of a group, or of its ``pre-injection`` or ``post-injection`` phase."""
+    directory = root / f"{group}-fault" / phase if phase else root / f"{group}-fault"
+    write_json(directory / "summary.json", {"started": STARTED, "ended": ended})
 
 
 def ref(kind: str, name: str, *, namespace: str | None = "otel-demo", api_version: str = "apps/v1") -> dict[str, Any]:
@@ -726,6 +728,49 @@ def test_the_state_after_is_the_latest_row_at_the_end_of_the_group(
     assert bool(checkout.changes) is has_changes
 
 
+def test_the_group_ends_when_its_latest_summary_ended(tmp_path: Path) -> None:
+    write_group(tmp_path, ended="2026-12-09T15:36:30.000000Z")
+    write_group(tmp_path, phase="pre-injection", ended="2026-12-09T15:36:25.000000Z")
+    write_group(tmp_path, phase="post-injection", ended="2026-12-09T15:36:40.000000Z")
+    write_injection(
+        tmp_path,
+        "scaled-to-zero-kubernetes-workload",
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,)),),
+    )
+    # After the summary of the injections, before the one of the post-injection waiters.
+    write_topology(
+        tmp_path,
+        [
+            (BEFORE, "ADDED", workload("checkout")),
+            ("2026-12-09 15:36:35 +0000 UTC", "MODIFIED", workload("checkout", replicas=0)),
+        ],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    [checkout] = injection.entities.faulted.kubernetes
+    assert checkout.changes
+
+
+def test_a_group_without_the_faults_summary_ends_at_the_summaries_that_exist(tmp_path: Path) -> None:
+    # A failed pre-injection waiter stops the group before the faults role writes its summary.
+    write_group(tmp_path, phase="pre-injection")
+    write_injection(
+        tmp_path,
+        "scaled-to-zero-kubernetes-workload",
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,)),),
+    )
+    write_topology(
+        tmp_path,
+        [(BEFORE, "ADDED", workload("checkout")), (AFTER, "MODIFIED", workload("checkout", replicas=0))],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    [checkout] = injection.entities.faulted.kubernetes
+    assert checkout.changes
+
+
 def test_unnamed_objects_are_unchanged_or_report_what_changed(tmp_path: Path) -> None:
     scale_checkout_to_zero(tmp_path)
     write_topology(
@@ -957,11 +1002,11 @@ def test_no_records_fails(tmp_path: Path) -> None:
         derive_ground_truth(tmp_path)
 
 
-def test_a_group_without_a_duration_fails(tmp_path: Path) -> None:
+def test_a_group_without_a_summary_fails(tmp_path: Path) -> None:
     write_injection(tmp_path, "scaled-to-zero-kubernetes-workload")
     write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
 
-    with pytest.raises(GroundTruthError, match=r"has no duration\.json"):
+    with pytest.raises(GroundTruthError, match=r"has no summary\.json"):
         derive_ground_truth(tmp_path)
 
 

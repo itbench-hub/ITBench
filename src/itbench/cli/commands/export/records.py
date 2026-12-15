@@ -2,11 +2,11 @@
 
 import click
 
+from itbench.ansible import runner
 from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
 from itbench.cli.playbook import run_step
 from itbench.cli.render import console
 from itbench.run import ITBenchTrial
-from itbench.utils.runner import create_invocation
 
 
 @click.command(name="records", help="Export the recorded telemetry data to storage.")
@@ -27,25 +27,17 @@ def export_records(trial: ITBenchTrial, kubeconfig: str, verbose: bool) -> None:
         itbench export records --kubeconfig ~/.kube/config
         itbench export records -v --scenario 5 --trial 2 --kubeconfig ~/.kube/config
     """
-    extra_vars = {
-        "environment_tool_management_enabled": False,
-        "environment_application_management_enabled": False,
-        "environment_recorder_management_enabled": True,
-    }
-
-    invocation_id, extra_vars_file = create_invocation(extra_vars, trial)
-    console.print(f"[dim]Extra variables written to {extra_vars_file}[/dim]", soft_wrap=True)
-
-    run_step(
-        playbook="manage_environment.yaml",
-        extra_vars=extra_vars,
+    invocation = runner.invocation(
+        "manage_environment.yaml",
+        trial,
+        extra_vars={
+            "environment_tool_management_enabled": False,
+            "environment_application_management_enabled": False,
+            "environment_recorder_management_enabled": True,
+        },
         tags=["export"],
-        status="Exporting records…",
-        failure="Record export",
-        verbose=verbose,
-        invocation_id=invocation_id,
         kubeconfig=kubeconfig,
-        trial=trial,
     )
+    run_step(invocation, status="Exporting records…", failure="Record export", verbose=verbose)
 
     console.print("[bold green]Records exported successfully.[/bold green]")

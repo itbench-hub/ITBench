@@ -9,17 +9,16 @@ import click
 import questionary
 import yaml
 
-from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
+from itbench.ansible import runner
+from itbench.cli.options import ScenarioParamType, kubeconfig_option, trial_options, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import console, exit_not_found, fail
+from itbench.cli.render import console, fail
 from itbench.models.application import APPLICATION_CATALOG
-from itbench.paths import repository
-from itbench.run import ITBenchTrial
-from itbench.utils.runner import create_invocation
-from itbench.utils.scenarios import known_scenario_ids
+from itbench.repository import repository
+from itbench.run import DEFAULT_SCENARIO, ITBenchTrial
 
 _TOOL_CHOICES = (
-    ("Gateway", "tools_gateway_enabled"),
+    ("Governance", "tools_governance_enabled"),
     ("Observability", "tools_observability_enabled"),
     ("Service Mesh", "tools_service_mesh_enabled"),
 )
@@ -42,35 +41,18 @@ _STEPS: dict[str | None, tuple[str, ...]] = {
 }
 
 
-def _load_tools_defaults() -> dict[str, Any]:
-    """Merge all YAML files under the tools role defaults/main/ directory."""
+def _load_defaults(directory: Path) -> dict[str, Any]:
+    """Merge all YAML files under *directory*."""
     defaults: dict[str, Any] = {}
-    for path in sorted(repository.tools_defaults.glob("*.yaml")):
+    for path in sorted(directory.glob("*.yaml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         defaults.update(data)
     return defaults
-
-
-def _load_applications_defaults() -> dict[str, Any]:
-    """Merge all YAML files under the applications role defaults/main/ directory."""
-    defaults: dict[str, Any] = {}
-    for path in sorted(repository.applications_defaults.glob("*.yaml")):
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        defaults.update(data)
-    return defaults
-
-
-def _extra_variables_from_scenario(scenario_path: Path) -> dict[str, Any]:
-    """Read extra_variables.yaml from a scenario directory."""
-    extra_vars_path = scenario_path.parent / "extra_variables.yaml"
-    if not extra_vars_path.exists():
-        return {}
-    return yaml.safe_load(extra_vars_path.read_text(encoding="utf-8")) or {}
 
 
 def _tools_extra_vars_from_wizard() -> dict[str, Any]:
     """Interactively build tools extra_vars via a checkbox prompt."""
-    defaults = _load_tools_defaults()
+    defaults = _load_defaults(repository.tools_defaults)
     if not sys.stdin.isatty():
         return dict(defaults)
 
@@ -87,7 +69,7 @@ def _tools_extra_vars_from_wizard() -> dict[str, Any]:
 
 def _applications_extra_vars_from_wizard() -> dict[str, Any]:
     """Interactively build applications extra_vars via a selection checkbox followed by per-application forms."""
-    defaults = _load_applications_defaults()
+    defaults = _load_defaults(repository.applications_defaults)
     if not sys.stdin.isatty():
         return dict(defaults)
 
@@ -138,7 +120,7 @@ def _applications_extra_vars_from_wizard() -> dict[str, Any]:
 
 
 @click.command(name="environment", help="Deploy the benchmark environment stack onto the cluster.")
-@trial_options()
+@trial_options(scenario_type=ScenarioParamType())
 @kubeconfig_option
 @click.option(
     "--only",
@@ -167,14 +149,16 @@ def deploy_environment(trial: ITBenchTrial, kubeconfig: str, only: str | None, v
     applications_vars: dict[str, Any] = {}
     agents_vars: dict[str, Any] = {}
 
-    if scenario_id is not None:
-        known = known_scenario_ids(repository.scenarios)
-        if str(scenario_id) not in known:
-            exit_not_found("Scenario", str(scenario_id), known, "itbench list scenarios")
+    if scenario_id != DEFAULT_SCENARIO:
         scenario_path = repository.scenario_file(scenario_id)
         if scenario_path is None:
             fail(f"[red]Scenario {scenario_id} has no scenario.yaml in {repository.scenarios}[/red]")
-        scenario_vars = _extra_variables_from_scenario(scenario_path)
+        extra_vars_path = repository.scenario_extra_variables_file(scenario_id)
+        scenario_vars = (
+            yaml.safe_load(extra_vars_path.read_text(encoding="utf-8")) or {}
+            if extra_vars_path and extra_vars_path.is_file()
+            else {}
+        )
         console.print(f"[dim]Loaded configuration from scenario {scenario_id}[/dim]")
 
         tools_vars = {k: v for k, v in scenario_vars.items() if k in _TOOLS_VARS}
@@ -197,19 +181,9 @@ def deploy_environment(trial: ITBenchTrial, kubeconfig: str, only: str | None, v
         "environment_recorder_management_enabled": "recorders" in steps,
     }
 
-    invocation_id, extra_vars_file = create_invocation(environment_vars, trial)
-    console.print(f"[dim]Extra variables written to {extra_vars_file}[/dim]", soft_wrap=True)
-
-    run_step(
-        playbook="manage_environment.yaml",
-        extra_vars=environment_vars,
-        tags=["install"],
-        status="Deploying environment…",
-        failure="Environment deploy",
-        verbose=verbose,
-        invocation_id=invocation_id,
-        kubeconfig=kubeconfig,
-        trial=trial,
+    invocation = runner.invocation(
+        "manage_environment.yaml", trial, extra_vars=environment_vars, tags=["install"], kubeconfig=kubeconfig
     )
+    run_step(invocation, status="Deploying environment…", failure="Environment deploy", verbose=verbose)
 
     console.print("[bold green]Environment deployed successfully.[/bold green]")

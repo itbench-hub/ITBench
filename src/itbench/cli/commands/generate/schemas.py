@@ -8,7 +8,7 @@ from itbench.models.fault import FAULT_CATALOG, Fault
 from itbench.models.ground_truth import GroundTruth
 from itbench.models.scenario import Scenario
 from itbench.models.waiter import WAITER_CATALOG
-from itbench.paths import repository
+from itbench.repository import repository
 from itbench.utils.schema import export_fault_schema, export_json_schema
 
 

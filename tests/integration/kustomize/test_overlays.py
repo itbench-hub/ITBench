@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from itbench.paths import repository
+from itbench.repository import repository
 
 pytestmark = pytest.mark.integration
 

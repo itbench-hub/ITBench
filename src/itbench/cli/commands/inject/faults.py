@@ -7,20 +7,15 @@ import yaml
 
 from rich.markup import escape
 
+from itbench.ansible import AnsiblePlaybookError, runner
 from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
-from itbench.cli.render import console, err_console, exit_not_found, fail
-from itbench.paths import repository
+from itbench.cli.render import console, err_console, fail
+from itbench.repository import repository
 from itbench.run import ITBenchTrial
-from itbench.utils.runner import PlaybookError, run_playbook
-from itbench.utils.scenarios import known_scenario_ids
 
 
 def _fault_groups(scenario_id: int) -> list[dict]:
-    """Return the fault groups of the scenario, exiting if the scenario is unknown or unreadable."""
-    known = known_scenario_ids(repository.scenarios)
-    if str(scenario_id) not in known:
-        exit_not_found("Scenario", str(scenario_id), known, "itbench list scenarios")
-
+    """Return the fault groups of the scenario, exiting if the scenario file is missing."""
     scenario_path = repository.scenario_file(scenario_id)
     if scenario_path is None:
         fail(f"[red]Scenario {scenario_id} has no scenario.yaml in {escape(str(repository.scenarios))}[/red]")
@@ -40,18 +35,20 @@ def _group_extra_vars(group: dict, index: int) -> dict:
     }
 
 
-def _inject_group(group: dict, index: int, kubeconfig: str, verbose: bool, trial: ITBenchTrial) -> PlaybookError | None:
+def _inject_group(
+    group: dict, index: int, kubeconfig: str, verbose: bool, trial: ITBenchTrial
+) -> AnsiblePlaybookError | None:
     """Inject one fault group, returning the error instead of raising it so groups can run side by side."""
+    invocation = runner.invocation(
+        "manage_faults.yaml",
+        trial,
+        extra_vars=_group_extra_vars(group, index),
+        tags=["inject_faults"],
+        kubeconfig=kubeconfig,
+    )
     try:
-        run_playbook(
-            playbook="manage_faults.yaml",
-            extra_vars=_group_extra_vars(group, index),
-            tags=["inject_faults"],
-            verbose=verbose,
-            kubeconfig=kubeconfig,
-            trial=trial,
-        )
-    except PlaybookError as exc:
+        invocation.run(verbose=verbose)
+    except AnsiblePlaybookError as exc:
         return exc
     return None
 

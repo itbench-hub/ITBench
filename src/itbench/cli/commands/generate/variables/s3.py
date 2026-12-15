@@ -7,7 +7,7 @@ import questionary
 import yaml
 
 from itbench.cli.render import confirm_or_cancel, console
-from itbench.paths import repository
+from itbench.repository import repository
 
 
 def _output_path() -> Path:
@@ -49,9 +49,6 @@ def variables_s3_command(yes: bool) -> None:
         return
 
     doc = _prompt()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        yaml.safe_dump(doc, default_flow_style=False, explicit_start=True, sort_keys=False),
-        encoding="utf-8",
-    )
-    console.print(f"\n[green]S3 variables written → {output}[/green]", soft_wrap=True)
+    content = yaml.safe_dump(doc, default_flow_style=False, explicit_start=True, sort_keys=False)
+    written = repository.write_group_vars("storage", "s3", content)
+    console.print(f"\n[green]S3 variables written → {written}[/green]", soft_wrap=True)

@@ -142,14 +142,18 @@ class WaiterRecordMetadata(BaseModel):
     )
 
 
-class InjectionRecordDuration(BaseModel):
-    """``duration.json`` of a fault group."""
+class InjectionRecordSummary(BaseModel):
+    """``summary.json`` of the injections of a group, and of the waiters of a phase.
 
-    model_config = ConfigDict(extra="forbid")
+    Only the times are read. The other keys differ between the two files (injection count and random seed, or waiter
+    count), so they are ignored.
+    """
+
+    model_config = ConfigDict(extra="ignore")
 
     ended: datetime = Field(
-        description="Time the group playbook ended, after the post-injection waiters, in UTC.",
+        description="Time the role ended, also when it failed, in UTC.",
     )
     started: datetime = Field(
-        description="Time the group playbook started, in UTC.",
+        description="Time the role started, in UTC.",
     )

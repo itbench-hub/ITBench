@@ -2,10 +2,10 @@
 
 import click
 
+from itbench.ansible import runner
 from itbench.cli.options import kubeconfig_option, verbose_option
 from itbench.cli.playbook import run_step
 from itbench.cli.render import console
-from itbench.utils.runner import create_invocation
 
 
 @click.command(name="orchestrator", help="Configure the orchestrator cluster to run benchmarks.")
@@ -25,21 +25,8 @@ def configure_orchestrator_command(kubeconfig: str, verbose: bool) -> None:
         itbench configure orchestrator --kubeconfig ~/.kube/config
         itbench configure orchestrator -v --kubeconfig ~/.kube/config
     """
-    extra_vars: dict = {}
-
-    invocation_id, extra_vars_file = create_invocation(extra_vars)
-    console.print(f"[dim]Extra variables written to {extra_vars_file}[/dim]", soft_wrap=True)
-
-    run_step(
-        playbook="manage_orchestrator.yaml",
-        extra_vars=extra_vars,
-        tags=["configure"],
-        status="Configuring orchestrator…",
-        failure="Orchestrator configuration",
-        verbose=verbose,
-        invocation_id=invocation_id,
-        kubeconfig=kubeconfig,
-    )
+    invocation = runner.invocation("manage_orchestrator.yaml", tags=["configure"], kubeconfig=kubeconfig)
+    run_step(invocation, status="Configuring orchestrator…", failure="Orchestrator configuration", verbose=verbose)
 
     # TODO: Generate bearer token for login credentials
     #       echo "Bearer $(kubectl create token argo-workflows-server -n argo-workflows)"

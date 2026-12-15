@@ -6,7 +6,7 @@ from typing import Any
 import click
 
 from itbench.cli.render import Column, warn_skipped_scenario
-from itbench.paths import repository
+from itbench.repository import repository
 from itbench.utils.scenarios import load_scenario_docs
 from itbench.utils.statistics import compute_usage
 

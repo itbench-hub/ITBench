@@ -17,7 +17,6 @@ def test_create_fault_command_abort_on_empty_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_input: io.BytesIO
 ) -> None:
     runner = CliRunner()
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
     monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
 
     with patch("questionary.text") as mock_text:
@@ -33,10 +32,9 @@ def test_create_fault_command_success(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_input: io.BytesIO
 ) -> None:
     runner = CliRunner()
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
     monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
 
-    library_dir = tmp_path / "faults"
+    library_dir = tmp_path / "library" / "faults"
 
     with (
         patch("questionary.text") as mock_text,
@@ -78,7 +76,6 @@ def test_create_fault_command_success(
 
 def test_create_fault_command_non_tty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = CliRunner()
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
     monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
 
     with patch("itbench.cli.commands.create.fault.sys.stdin") as mock_stdin:

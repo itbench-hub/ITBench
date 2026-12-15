@@ -12,7 +12,6 @@ from click.testing import CliRunner
 from kubernetes.client.exceptions import ApiException
 
 from itbench.cli.commands.generate.bundle import generate_bundle_command
-from itbench.paths import ITBenchRepository
 from itbench.utils.cluster import AgentEndpoints, ClusterAccessBundle
 
 DIAGNOSIS = {"kind": "Config", "users": [{"name": "d", "user": {"token": "diagnosis-token"}}]}
@@ -31,7 +30,9 @@ def _access(kubeconfig: dict) -> ClusterAccessBundle:
 
 @pytest.fixture
 def mock_endpoints():
-    with patch("itbench.cli.commands.generate.bundle.read_agent_endpoints", return_value=ENDPOINTS) as mock:
+    with patch(
+        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.read_agent_endpoints", return_value=ENDPOINTS
+    ) as mock:
         yield mock
 
 
@@ -39,33 +40,16 @@ def mock_endpoints():
 def mock_access():
     kubeconfigs = {"diagnosis": DIAGNOSIS, "remediation": REMEDIATION}
 
-    def create(kubeconfig: str, mission: str, minutes: int) -> ClusterAccessBundle:
+    def create(mission: str, minutes: int) -> ClusterAccessBundle:
         return _access(kubeconfigs[mission])
 
-    with patch("itbench.cli.commands.generate.bundle.create_agent_access", side_effect=create) as mock:
+    with patch(
+        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.create_agent_access", side_effect=create
+    ) as mock:
         yield mock
 
 
-@pytest.fixture
-def scenarios(tmp_path: Path):
-    repository = ITBenchRepository(tmp_path / "repository")
-    (repository.scenarios / "1").mkdir(parents=True)
-    (repository.scenarios / "2").mkdir()
-    (repository.scenarios / "2" / "extra_variables.yaml").write_text(
-        "recorders_benchmark_duration_minutes: 30\n", encoding="utf-8"
-    )
-    repository.recorders_defaults.mkdir(parents=True)
-    (repository.recorders_defaults / "benchmark.yaml").write_text(
-        "recorders_benchmark_duration_minutes: 15\n", encoding="utf-8"
-    )
-    with (
-        patch("itbench.cli.commands.generate.bundle.repository", repository),
-        patch("itbench.cli.commands.generate.kubeconfig.repository", repository),
-    ):
-        yield tmp_path
-
-
-def test_prints_the_bundle_on_stdout(mock_endpoints, mock_access, scenarios) -> None:
+def test_prints_the_bundle_on_stdout(mock_endpoints, mock_access) -> None:
     result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
@@ -75,18 +59,20 @@ def test_prints_the_bundle_on_stdout(mock_endpoints, mock_access, scenarios) -> 
         "ca_certificate": ENDPOINTS.ca_certificate,
         "kubeconfigs": {"diagnosis": DIAGNOSIS, "remediation": REMEDIATION},
     }
-    mock_endpoints.assert_called_once_with(kubeconfig="/kube.conf")
+    mock_endpoints.assert_called_once_with()
     assert [call.kwargs["mission"] for call in mock_access.call_args_list] == ["diagnosis", "remediation"]
     assert all(call.kwargs["minutes"] == 15 for call in mock_access.call_args_list)
 
 
-def test_agent_that_was_not_deployed_is_null(mock_endpoints, scenarios) -> None:
-    def create(kubeconfig: str, mission: str, minutes: int) -> ClusterAccessBundle:
+def test_agent_that_was_not_deployed_is_null(mock_endpoints) -> None:
+    def create(mission: str, minutes: int) -> ClusterAccessBundle:
         if mission == "remediation":
             raise RuntimeError("Expected exactly one ServiceAccount, found 0.")
         return _access(DIAGNOSIS)
 
-    with patch("itbench.cli.commands.generate.bundle.create_agent_access", side_effect=create):
+    with patch(
+        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.create_agent_access", side_effect=create
+    ):
         result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
@@ -94,9 +80,7 @@ def test_agent_that_was_not_deployed_is_null(mock_endpoints, scenarios) -> None:
     assert "No remediation agent" in result.stderr
 
 
-def test_writes_a_private_file_into_the_output_directory(
-    mock_endpoints, mock_access, scenarios, tmp_path: Path
-) -> None:
+def test_writes_a_private_file_into_the_output_directory(mock_endpoints, mock_access, tmp_path: Path) -> None:
     output = tmp_path / "out" / "agent"
 
     result = CliRunner().invoke(generate_bundle_command, ["--output", str(output), "--kubeconfig", "/kube.conf"])
@@ -108,44 +92,23 @@ def test_writes_a_private_file_into_the_output_directory(
     assert stat.S_IMODE(written.stat().st_mode) == 0o600
 
 
-def test_duration_comes_from_the_scenario(mock_endpoints, mock_access, scenarios) -> None:
-    CliRunner().invoke(generate_bundle_command, ["--scenario", "2", "--kubeconfig", "/kube.conf"])
-
-    assert all(call.kwargs["minutes"] == 30 for call in mock_access.call_args_list)
-
-
-def test_duration_option_overrides_the_scenario(mock_endpoints, mock_access, scenarios) -> None:
-    CliRunner().invoke(generate_bundle_command, ["--scenario", "2", "--duration", "45", "--kubeconfig", "/kube.conf"])
+def test_duration_option_sets_the_token_lifetime(mock_endpoints, mock_access) -> None:
+    CliRunner().invoke(generate_bundle_command, ["--duration", "45", "--kubeconfig", "/kube.conf"])
 
     assert all(call.kwargs["minutes"] == 45 for call in mock_access.call_args_list)
 
 
-def test_scenario_message_does_not_pollute_the_bundle_on_stdout(mock_endpoints, mock_access, scenarios) -> None:
-    result = CliRunner().invoke(generate_bundle_command, ["--scenario", "1", "--kubeconfig", "/kube.conf"])
-
-    assert json.loads(result.stdout)
-    assert "Loaded configuration from scenario 1" in result.stderr
-
-
-def test_unknown_scenario_fails(mock_endpoints, mock_access, scenarios) -> None:
-    result = CliRunner().invoke(generate_bundle_command, ["--scenario", "9", "--kubeconfig", "/kube.conf"])
-
-    assert result.exit_code == 1
-    assert "not found" in " ".join(result.output.split())
-    mock_endpoints.assert_not_called()
-
-
 @pytest.mark.parametrize("duration", ["0", "14", "61"])
-def test_rejects_durations_outside_the_supported_range(mock_endpoints, mock_access, scenarios, duration: str) -> None:
+def test_rejects_durations_outside_the_supported_range(mock_endpoints, mock_access, duration: str) -> None:
     result = CliRunner().invoke(generate_bundle_command, ["--duration", duration, "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 2
     mock_endpoints.assert_not_called()
 
 
-def test_reports_a_missing_bundle_secret(mock_access, scenarios) -> None:
+def test_reports_a_missing_bundle_secret(mock_access) -> None:
     with patch(
-        "itbench.cli.commands.generate.bundle.read_agent_endpoints",
+        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.read_agent_endpoints",
         side_effect=RuntimeError("Secret 'itbench-mcp-servers/itbench-agent-bundle' not found."),
     ):
         result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", "/kube.conf"])
@@ -155,9 +118,9 @@ def test_reports_a_missing_bundle_secret(mock_access, scenarios) -> None:
     mock_access.assert_not_called()
 
 
-def test_reports_api_errors(mock_endpoints, scenarios) -> None:
+def test_reports_api_errors(mock_endpoints) -> None:
     with patch(
-        "itbench.cli.commands.generate.bundle.create_agent_access",
+        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.create_agent_access",
         side_effect=ApiException(status=403, reason="Forbidden"),
     ):
         result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", "/kube.conf"])

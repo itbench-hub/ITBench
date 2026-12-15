@@ -17,10 +17,7 @@ from itbench.utils.cluster import (
     SANDBOX_NODE_TAINT_EFFECT,
     SANDBOX_NODE_TAINT_KEY,
     WORKER_NODE_LABEL_SELECTOR,
-    configure_environment,
-    create_agent_access,
-    read_agent_endpoints,
-    taint_sandbox_nodes,
+    ITBenchEnvironmentCluster,
 )
 
 
@@ -68,9 +65,10 @@ def test_taint_sandbox_nodes_raises_without_enough_workers(node_count: int) -> N
 
     with (
         patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api),
+        patch("itbench.utils.cluster.config.load_kube_config"),
         pytest.raises(RuntimeError, match="Insufficient number of worker nodes detected"),
     ):
-        taint_sandbox_nodes()
+        ITBenchEnvironmentCluster("/path/to/kubeconfig").taint_sandbox_nodes()
 
     core_api.list_node.assert_called_once_with(label_selector=WORKER_NODE_LABEL_SELECTOR)
     core_api.patch_node.assert_not_called()
@@ -88,8 +86,11 @@ def test_taint_sandbox_nodes_raises_without_enough_workers(node_count: int) -> N
 def test_taint_sandbox_nodes_partitions_workers(node_count: int, sandbox_nodes: list[str]) -> None:
     core_api, nodes = _tainted_nodes(node_count)
 
-    with patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api):
-        taint_sandbox_nodes()
+    with (
+        patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api),
+        patch("itbench.utils.cluster.config.load_kube_config"),
+    ):
+        ITBenchEnvironmentCluster("/path/to/kubeconfig").taint_sandbox_nodes()
 
     patched = _patched_taints(core_api)
     assert set(patched) == {node.metadata.name for node in nodes}
@@ -105,8 +106,11 @@ def test_taint_sandbox_nodes_keeps_foreign_taints_and_removes_stale_sandbox_tain
     tool = _make_mock_node("worker-2", taints=[(SANDBOX_NODE_TAINT_KEY, "true", SANDBOX_NODE_TAINT_EFFECT)])
     core_api.list_node.return_value.items = [sandbox, tool]
 
-    with patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api):
-        taint_sandbox_nodes()
+    with (
+        patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api),
+        patch("itbench.utils.cluster.config.load_kube_config"),
+    ):
+        ITBenchEnvironmentCluster("/path/to/kubeconfig").taint_sandbox_nodes()
 
     patched = _patched_taints(core_api)
     assert patched["worker-1"] == [{"key": "example.com/other", "value": "x", "effect": "NoExecute"}, _SANDBOX_TAINT]
@@ -118,13 +122,10 @@ def test_taint_sandbox_nodes_keeps_foreign_taints_and_removes_stale_sandbox_tain
 
 
 def test_configure_environment_success() -> None:
-    with (
-        patch("itbench.utils.cluster.config.load_kube_config") as mock_load_config,
-        patch("itbench.utils.cluster.taint_sandbox_nodes") as mock_taint,
-    ):
-        configure_environment(kubeconfig="/path/to/kubeconfig")
+    cluster = ITBenchEnvironmentCluster("/path/to/kubeconfig")
+    with patch.object(cluster, "taint_sandbox_nodes") as mock_taint:
+        cluster.configure_environment()
 
-    mock_load_config.assert_called_once_with(config_file="/path/to/kubeconfig")
     mock_taint.assert_called_once()
 
 
@@ -157,7 +158,9 @@ def _create_agent_access(core_api: MagicMock, settings: MagicMock, minutes: int 
         patch("itbench.utils.cluster.client.Configuration.get_default_copy", return_value=settings),
         patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api),
     ):
-        access = create_agent_access(kubeconfig="/path/to/kubeconfig", mission="diagnosis", minutes=minutes)
+        access = ITBenchEnvironmentCluster("/path/to/kubeconfig").create_agent_access(
+            mission="diagnosis", minutes=minutes
+        )
     mock_load_config.assert_called_once_with(config_file="/path/to/kubeconfig")
     return access
 
@@ -237,7 +240,7 @@ def _read_agent_endpoints(core_api: MagicMock):
         patch("itbench.utils.cluster.config.load_kube_config") as mock_load_config,
         patch("itbench.utils.cluster.client.CoreV1Api", return_value=core_api),
     ):
-        endpoints = read_agent_endpoints(kubeconfig="/path/to/kubeconfig")
+        endpoints = ITBenchEnvironmentCluster("/path/to/kubeconfig").read_agent_endpoints()
     mock_load_config.assert_called_once_with(config_file="/path/to/kubeconfig")
     return endpoints
 

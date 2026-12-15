@@ -8,7 +8,7 @@ from itbench.cli.render import console, dump_structured, emit_structured, warn_s
 from itbench.models.application import APPLICATION_CATALOG
 from itbench.models.fault import FAULT_CATALOG
 from itbench.models.waiter import WAITER_CATALOG
-from itbench.paths import repository
+from itbench.repository import repository
 from itbench.utils.scenarios import load_scenario_docs
 from itbench.utils.statistics import build_report
 

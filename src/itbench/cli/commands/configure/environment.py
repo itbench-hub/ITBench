@@ -6,7 +6,7 @@ from rich.markup import escape
 
 from itbench.cli.options import kubeconfig_option
 from itbench.cli.render import console, fail
-from itbench.utils.cluster import configure_environment
+from itbench.utils.cluster import ITBenchEnvironmentCluster
 
 
 @click.command(name="environment", help="Taint and label the sandbox worker nodes of an environment cluster.")
@@ -27,7 +27,7 @@ def configure_environment_command(kubeconfig: str) -> None:
     """
     with console.status("Configuring environment…"):
         try:
-            configure_environment(kubeconfig=kubeconfig)
+            ITBenchEnvironmentCluster(kubeconfig).configure_environment()
         except RuntimeError as exc:
             fail(f"[red]Environment configuration failed:[/red] {escape(str(exc))}")
 

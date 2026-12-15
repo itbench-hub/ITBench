@@ -1,5 +1,15 @@
 ---
 - name: Export recorded data to S3 storage
+  vars:
+    _itbench_trial_path: >-
+      {{
+        (
+          itbench_trial_workspace_directory.records |
+          ansible.builtin.split('/') |
+          ansible.builtin.list
+        )[-3:] |
+        ansible.builtin.path_join
+      }}
   when:
     - recorders_storage_s3_bucket is ansible.builtin.defined
     - recorders_storage_s3_directory is ansible.builtin.defined
@@ -57,7 +67,7 @@
                             [
                               recorders_storage_s3_bucket,
                               recorders_storage_s3_directory,
-                              itbench_trial_path,
+                              _itbench_trial_path,
                               recorder_persistent_volume_claim
                             ] | ansible.builtin.path_join
                           )
@@ -121,7 +131,7 @@
     - name: Create local directory for exported data
       ansible.builtin.file:
         mode: "0755"
-        path: "{{ [itbench_trial_directory, recorder_persistent_volume_claim] | ansible.builtin.path_join }}"
+        path: "{{ [itbench_trial_workspace_directory.records, recorder_persistent_volume_claim] | ansible.builtin.path_join }}"
         state: directory
       register: recorders_local_directory
 

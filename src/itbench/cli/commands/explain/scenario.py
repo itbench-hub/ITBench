@@ -10,10 +10,9 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from itbench.cli.options import detail_format_option
-from itbench.cli.render import console, emit_structured, err_console, exit_not_found
-from itbench.paths import repository
-from itbench.utils.scenarios import known_scenario_ids
+from itbench.cli.options import ScenarioParamType, detail_format_option
+from itbench.cli.render import console, emit_structured, err_console, fail
+from itbench.repository import repository
 
 
 def _load_mapping(path: Any) -> dict[str, Any]:
@@ -106,18 +105,18 @@ def _render_scenario(scenario_id: str, data: dict[str, Any]) -> None:
 
 
 @click.command(name="scenario", help="Explain a scenario by its id.")
-@click.argument("scenario_id")
+@click.argument("scenario_id", type=ScenarioParamType())
 @detail_format_option
-def explain_scenario(scenario_id: str, output_format: str) -> None:
+def explain_scenario(scenario_id: int, output_format: str) -> None:
     """Print a formatted man-page for a scenario."""
-    known = known_scenario_ids(repository.scenarios)
-    if scenario_id not in known:
-        exit_not_found("Scenario", scenario_id, known, "itbench list scenarios")
+    scenario_file = repository.scenario_file(scenario_id)
+    if scenario_file is None:
+        fail(f"[red]Scenario {scenario_id} has no scenario.yaml in {escape(str(repository.scenarios))}[/red]")
 
-    data = _load_mapping(repository.scenarios / scenario_id / "scenario.yaml")
+    data = _load_mapping(scenario_file)
 
     if output_format != "text":
-        emit_structured({"id": scenario_id, **data}, output_format)
+        emit_structured({"id": str(scenario_id), **data}, output_format)
         return
 
-    _render_scenario(scenario_id, data)
+    _render_scenario(str(scenario_id), data)

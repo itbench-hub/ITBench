@@ -3,20 +3,27 @@
 import uuid
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 import yaml
 
 from click.testing import CliRunner
 
+from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
 from itbench.cli.commands.inject.faults import inject_faults
-from itbench.paths import ITBenchRepository, workspace
-from itbench.utils.runner import PlaybookError
+from itbench.repository import ITBenchRepository
+from itbench.run import ITBenchRun
 
 
-def _write_scenario(root: Path, scenario_id: int, fault_groups: int) -> ITBenchRepository:
-    scenario_dir = root / "library" / "scenarios" / str(scenario_id)
+@pytest.fixture
+def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ITBenchRepository:
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
+    return ITBenchRepository(tmp_path)
+
+
+def _write_scenario(repo: ITBenchRepository, scenario_id: int, fault_groups: int) -> None:
+    scenario_dir = repo.library / "scenarios" / str(scenario_id)
     scenario_dir.mkdir(parents=True)
     faults = [
         {
@@ -29,26 +36,22 @@ def _write_scenario(root: Path, scenario_id: int, fault_groups: int) -> ITBenchR
         for i in range(fault_groups)
     ]
     (scenario_dir / "scenario.yaml").write_text(yaml.dump({"faults": faults}), encoding="utf-8")
-    return ITBenchRepository(root)
 
 
-def test_inject_faults_injects_every_group(tmp_path: Path) -> None:
-    repo = _write_scenario(tmp_path, 5, fault_groups=2)
+def test_inject_faults_injects_every_group(repository: ITBenchRepository) -> None:
+    _write_scenario(repository, 5, fault_groups=2)
 
     with (
-        patch("itbench.cli.commands.inject.faults.repository", repo),
-        patch("itbench.cli.commands.inject.faults.run_playbook") as mock_run,
+        patch("itbench.cli.commands.inject.faults.repository", repository),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
-        mock_run.return_value = MagicMock()
         result = CliRunner().invoke(inject_faults, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
     assert "Faults injected successfully" in result.output
     assert mock_run.call_count == 2
-    extra_vars = sorted(
-        (c.kwargs["extra_vars"] for c in mock_run.call_args_list),
-        key=lambda ev: ev["injection_tasks"][0]["id"],
-    )
+    invocations = [c.args[0] for c in mock_run.call_args_list]
+    extra_vars = sorted((i.extra_vars for i in invocations), key=lambda ev: ev["injection_tasks"][0]["id"])
     assert extra_vars == [
         {
             "injection_group": i,
@@ -58,61 +61,57 @@ def test_inject_faults_injects_every_group(tmp_path: Path) -> None:
         }
         for i in range(2)
     ]
-    for call_ in mock_run.call_args_list:
-        assert call_.kwargs["playbook"] == "manage_faults.yaml"
-        assert call_.kwargs["tags"] == ["inject_faults"]
-        assert call_.kwargs["kubeconfig"] == "/kube.conf"
+    for invocation in invocations:
+        assert invocation.playbook == "manage_faults.yaml"
+        assert invocation.tags == ("inject_faults",)
+        assert invocation.kubeconfig == "/kube.conf"
 
 
-def test_inject_faults_injects_into_the_selected_trial(tmp_path: Path) -> None:
-    repo = _write_scenario(tmp_path, 5, fault_groups=2)
+def test_inject_faults_injects_into_the_selected_trial(repository: ITBenchRepository) -> None:
+    _write_scenario(repository, 5, fault_groups=2)
     run_id = uuid.uuid4()
 
     with (
-        patch("itbench.cli.commands.inject.faults.repository", repo),
-        patch("itbench.cli.commands.inject.faults.run_playbook") as mock_run,
+        patch("itbench.cli.commands.inject.faults.repository", repository),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
-        mock_run.return_value = MagicMock()
         result = CliRunner().invoke(
             inject_faults,
             ["--run", str(run_id), "--scenario", "5", "--trial", "3", "--kubeconfig", "/kube.conf"],
         )
 
     assert result.exit_code == 0
-    assert [c.kwargs["trial"] for c in mock_run.call_args_list] == [workspace.run(run_id, 5).trial(3)] * 2
+    assert [c.args[0].trial for c in mock_run.call_args_list] == [ITBenchRun(run_id, 5).trial(3)] * 2
 
 
-def test_inject_faults_reads_the_trial_from_the_environment(tmp_path: Path) -> None:
-    repo = _write_scenario(tmp_path, 5, fault_groups=1)
+def test_inject_faults_reads_the_trial_from_the_environment(repository: ITBenchRepository) -> None:
+    _write_scenario(repository, 5, fault_groups=1)
     run_id = uuid.uuid4()
     env = {"ITBENCH_RUN_ID": str(run_id), "ITBENCH_SCENARIO": "5", "ITBENCH_TRIAL": "2", "KUBECONFIG": "/kube.conf"}
 
     with (
-        patch("itbench.cli.commands.inject.faults.repository", repo),
-        patch("itbench.cli.commands.inject.faults.run_playbook") as mock_run,
+        patch("itbench.cli.commands.inject.faults.repository", repository),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
-        mock_run.return_value = MagicMock()
         result = CliRunner().invoke(inject_faults, [], env=env)
 
     assert result.exit_code == 0
-    assert mock_run.call_args.kwargs["trial"] == workspace.run(run_id, 5).trial(2)
+    assert mock_run.call_args.args[0].trial == ITBenchRun(run_id, 5).trial(2)
 
 
-def test_inject_faults_defaults_missing_wait_for(tmp_path: Path) -> None:
-    scenario_dir = tmp_path / "library" / "scenarios" / "5"
+def test_inject_faults_defaults_missing_wait_for(repository: ITBenchRepository) -> None:
+    scenario_dir = repository.library / "scenarios" / "5"
     scenario_dir.mkdir(parents=True)
     (scenario_dir / "scenario.yaml").write_text(yaml.dump({"faults": [{}]}), encoding="utf-8")
-    repo = ITBenchRepository(tmp_path)
 
     with (
-        patch("itbench.cli.commands.inject.faults.repository", repo),
-        patch("itbench.cli.commands.inject.faults.run_playbook") as mock_run,
+        patch("itbench.cli.commands.inject.faults.repository", repository),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
-        mock_run.return_value = MagicMock()
         result = CliRunner().invoke(inject_faults, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
-    assert mock_run.call_args.kwargs["extra_vars"] == {
+    assert mock_run.call_args.args[0].extra_vars == {
         "injection_group": 0,
         "injection_tasks": [],
         "pre_injection_tasks": [],
@@ -120,18 +119,17 @@ def test_inject_faults_defaults_missing_wait_for(tmp_path: Path) -> None:
     }
 
 
-def test_inject_faults_reports_failed_group(tmp_path: Path) -> None:
-    repo = _write_scenario(tmp_path, 5, fault_groups=2)
-    error = PlaybookError("manage_faults.yaml", 2, tmp_path)
+def test_inject_faults_reports_failed_group(repository: ITBenchRepository) -> None:
+    _write_scenario(repository, 5, fault_groups=2)
+    error = AnsiblePlaybookError("manage_faults.yaml", 2, repository.root)
 
-    def run(**kwargs: object) -> MagicMock:
-        if kwargs["extra_vars"]["injection_tasks"][0]["id"] == "fault-1":  # type: ignore[index]
+    def run(self: AnsibleRunnerInvocation, verbose: bool = False) -> None:
+        if self.extra_vars["injection_tasks"][0]["id"] == "fault-1":
             raise error
-        return MagicMock()
 
     with (
-        patch("itbench.cli.commands.inject.faults.repository", repo),
-        patch("itbench.cli.commands.inject.faults.run_playbook", side_effect=run),
+        patch("itbench.cli.commands.inject.faults.repository", repository),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=run),
     ):
         result = CliRunner().invoke(inject_faults, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
 
@@ -140,12 +138,12 @@ def test_inject_faults_reports_failed_group(tmp_path: Path) -> None:
     assert "Fault group 0 failed" not in result.output
 
 
-def test_inject_faults_unknown_scenario(tmp_path: Path) -> None:
-    repo = _write_scenario(tmp_path, 5, fault_groups=1)
+def test_inject_faults_unknown_scenario(repository: ITBenchRepository) -> None:
+    _write_scenario(repository, 5, fault_groups=1)
 
     with (
-        patch("itbench.cli.commands.inject.faults.repository", repo),
-        patch("itbench.cli.commands.inject.faults.run_playbook") as mock_run,
+        patch("itbench.cli.commands.inject.faults.repository", repository),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         result = CliRunner().invoke(inject_faults, ["--scenario", "99", "--kubeconfig", "/kube.conf"])
 
@@ -154,12 +152,12 @@ def test_inject_faults_unknown_scenario(tmp_path: Path) -> None:
     mock_run.assert_not_called()
 
 
-def test_inject_faults_scenario_without_faults(tmp_path: Path) -> None:
-    repo = _write_scenario(tmp_path, 5, fault_groups=0)
+def test_inject_faults_scenario_without_faults(repository: ITBenchRepository) -> None:
+    _write_scenario(repository, 5, fault_groups=0)
 
     with (
-        patch("itbench.cli.commands.inject.faults.repository", repo),
-        patch("itbench.cli.commands.inject.faults.run_playbook") as mock_run,
+        patch("itbench.cli.commands.inject.faults.repository", repository),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         result = CliRunner().invoke(inject_faults, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
 
@@ -168,7 +166,7 @@ def test_inject_faults_scenario_without_faults(tmp_path: Path) -> None:
     mock_run.assert_not_called()
 
 
-@pytest.mark.parametrize("args", [["--kubeconfig", "/kube.conf"], ["--scenario", "5"]])
+@pytest.mark.parametrize("args", [["--kubeconfig", "/kube.conf"], ["--scenario", "63"]])
 def test_inject_faults_requires_scenario_and_kubeconfig(args: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("KUBECONFIG", raising=False)
 

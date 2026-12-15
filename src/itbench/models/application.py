@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from itbench.models.catalog import LazyCatalog, load_catalog_directory
 from itbench.models.platform import Platform
-from itbench.paths import repository
+from itbench.repository import repository
 
 
 class Application(BaseModel):

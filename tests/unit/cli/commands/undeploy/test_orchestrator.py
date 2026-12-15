@@ -3,33 +3,31 @@
 import io
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from click.testing import CliRunner
 
+from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
 from itbench.cli.commands.undeploy.orchestrator import undeploy_orchestrator
-from itbench.utils.runner import PlaybookError
+from itbench.run import ITBenchRun
 
 
 def test_undeploy_orchestrator_with_yes_flag_success() -> None:
     runner = CliRunner()
 
-    with patch("itbench.cli.playbook.run_playbook") as mock_run:
-        mock_run.return_value = MagicMock()
-
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
         result = runner.invoke(undeploy_orchestrator, ["-y", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
     assert "Orchestrator undeployed successfully" in result.output
-    mock_run.assert_called_once_with(
-        playbook="manage_orchestrator.yaml",
-        extra_vars={},
-        tags=["uninstall"],
-        invocation_id=None,
-        verbose=False,
-        kubeconfig="/kube.conf",
-        trial=None,
-    )
+    mock_run.assert_called_once()
+    invocation = mock_run.call_args.args[0]
+    assert invocation.playbook == "manage_orchestrator.yaml"
+    assert invocation.extra_vars == {}
+    assert invocation.tags == ("uninstall",)
+    assert invocation.kubeconfig == "/kube.conf"
+    assert invocation.trial == ITBenchRun().trial()
+    assert mock_run.call_args.kwargs["verbose"] is False
 
 
 def test_undeploy_orchestrator_prompt_confirmed(terminal_input: io.BytesIO) -> None:
@@ -37,10 +35,9 @@ def test_undeploy_orchestrator_prompt_confirmed(terminal_input: io.BytesIO) -> N
 
     with (
         patch("itbench.cli.render.questionary.confirm") as mock_confirm,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_confirm.return_value.ask.return_value = True
-        mock_run.return_value = MagicMock()
 
         result = runner.invoke(undeploy_orchestrator, ["--kubeconfig", "/kube.conf"], input=terminal_input)
 
@@ -54,7 +51,7 @@ def test_undeploy_orchestrator_prompt_cancelled(terminal_input: io.BytesIO) -> N
 
     with (
         patch("itbench.cli.render.questionary.confirm") as mock_confirm,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_confirm.return_value.ask.return_value = False
 
@@ -70,7 +67,7 @@ def test_undeploy_orchestrator_without_terminal_requires_yes() -> None:
 
     with (
         patch("itbench.cli.render.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
 
@@ -84,9 +81,7 @@ def test_undeploy_orchestrator_without_terminal_requires_yes() -> None:
 def test_undeploy_orchestrator_verbose_streams_ansible_output() -> None:
     runner = CliRunner()
 
-    with patch("itbench.cli.playbook.run_playbook") as mock_run:
-        mock_run.return_value = MagicMock()
-
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
         result = runner.invoke(undeploy_orchestrator, ["-y", "-v", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
@@ -95,9 +90,9 @@ def test_undeploy_orchestrator_verbose_streams_ansible_output() -> None:
 
 def test_undeploy_orchestrator_playbook_failure_shows_ansible_output(tmp_path: Path) -> None:
     runner = CliRunner()
-    error = PlaybookError("manage_orchestrator.yaml", 2, tmp_path, output="TASK [boom] fatal")
+    error = AnsiblePlaybookError("manage_orchestrator.yaml", 2, tmp_path, output="TASK [boom] fatal")
 
-    with patch("itbench.cli.playbook.run_playbook", side_effect=error):
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
         result = runner.invoke(undeploy_orchestrator, ["-y", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 1

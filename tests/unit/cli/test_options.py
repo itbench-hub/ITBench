@@ -8,6 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 from itbench.cli.options import (
+    ScenarioParamType,
     UUIDParamType,
     detail_format_option,
     format_option,
@@ -15,7 +16,6 @@ from itbench.cli.options import (
     trial_options,
     verbose_option,
 )
-from itbench.paths import workspace
 from itbench.run import DEFAULT_RUN_ID, ITBenchTrial
 
 
@@ -28,7 +28,7 @@ def _trial_command(*, scenario_required: bool = False) -> click.Command:
     @click.command()
     @trial_options(scenario_required=scenario_required)
     def command(trial: ITBenchTrial) -> None:
-        click.echo(f"{trial.run.id} {trial.run.scenario_name} {trial.number}")
+        click.echo(f"{trial.run.id} {trial.run.scenario} {trial.number}")
 
     return command
 
@@ -45,11 +45,27 @@ def test_uuid_param_type_rejects_other_values() -> None:
         UUIDParamType().convert("../etc", None, None)
 
 
+def test_scenario_param_type_returns_int_for_known_scenario() -> None:
+    assert ScenarioParamType().convert("63", None, None) == 63
+    assert ScenarioParamType().convert(63, None, None) == 63
+
+
+def test_scenario_param_type_rejects_unknown_scenario() -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        ScenarioParamType().convert("9999", None, None)
+    assert excinfo.value.code == 1
+
+
+def test_scenario_param_type_rejects_non_integer() -> None:
+    with pytest.raises(click.BadParameter, match="is not a valid integer"):
+        ScenarioParamType().convert("abc", None, None)
+
+
 def test_trial_options_default_to_the_default_trial() -> None:
     result = CliRunner().invoke(_trial_command(), [])
 
     assert result.exit_code == 0
-    assert result.output.strip() == f"{DEFAULT_RUN_ID} default 1"
+    assert result.output.strip() == f"{DEFAULT_RUN_ID} 0 1"
 
 
 def test_trial_options_build_the_trial_from_the_options() -> None:
@@ -64,13 +80,13 @@ def test_trial_options_build_the_trial_from_the_options() -> None:
 def test_trial_options_read_the_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     run_id = uuid.uuid4()
     monkeypatch.setenv("ITBENCH_RUN_ID", str(run_id))
-    monkeypatch.setenv("ITBENCH_SCENARIO", "7")
+    monkeypatch.setenv("ITBENCH_SCENARIO", "63")
     monkeypatch.setenv("ITBENCH_TRIAL", "2")
 
     result = CliRunner().invoke(_trial_command(), [])
 
     assert result.exit_code == 0
-    assert result.output.strip() == f"{run_id} 7 2"
+    assert result.output.strip() == f"{run_id} 63 2"
 
 
 def test_trial_options_prefer_the_option_over_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -102,22 +118,9 @@ def test_trial_options_require_the_scenario_when_asked() -> None:
 
 
 def test_trial_options_accept_the_scenario_when_required() -> None:
-    result = CliRunner().invoke(_trial_command(scenario_required=True), ["--scenario", "5"])
+    result = CliRunner().invoke(_trial_command(scenario_required=True), ["--scenario", "63"])
 
     assert result.exit_code == 0
-
-
-def test_trial_is_below_the_workspace() -> None:
-    captured: list[ITBenchTrial] = []
-
-    @click.command()
-    @trial_options()
-    def command(trial: ITBenchTrial) -> None:
-        captured.append(trial)
-
-    CliRunner().invoke(command, ["--scenario", "5"])
-
-    assert captured[0].run.runs_directory == workspace.runs_directory
 
 
 def test_trial_options_keep_the_options_of_the_command() -> None:

@@ -2,10 +2,18 @@
 
 import click
 
+from itbench.ansible import runner
 from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
 from itbench.cli.playbook import run_step
 from itbench.cli.render import confirm_or_cancel, console
 from itbench.run import ITBenchTrial
+
+_STEPS = (
+    ("environment_application_management_enabled", "Undeploying applications…"),
+    ("environment_agent_management_enabled", "Undeploying agents…"),
+    ("environment_recorder_management_enabled", "Undeploying recorders…"),
+    ("environment_tool_management_enabled", "Undeploying tools…"),
+)
 
 
 @click.command(name="environment", help="Undeploy the benchmark environment stack from the cluster.")
@@ -41,57 +49,10 @@ def undeploy_environment(trial: ITBenchTrial, kubeconfig: str, only: str | None,
     if not confirm_or_cancel(f"Are you sure you want to undeploy {target}?", yes, cancelled="Undeployment cancelled."):
         return
 
-    run_step(
-        playbook="manage_environment.yaml",
-        extra_vars={
-            "environment_application_management_enabled": True,
-        },
-        tags=["uninstall"],
-        status="Undeploying applications…",
-        failure="Environment undeploy",
-        verbose=verbose,
-        kubeconfig=kubeconfig,
-        trial=trial,
-    )
-
-    if tools_enabled:
-        run_step(
-            playbook="manage_environment.yaml",
-            extra_vars={
-                "environment_agent_management_enabled": True,
-            },
-            tags=["uninstall"],
-            status="Undeploying agents…",
-            failure="Environment undeploy",
-            verbose=verbose,
-            kubeconfig=kubeconfig,
-            trial=trial,
+    for variable, status in _STEPS if tools_enabled else _STEPS[:1]:
+        invocation = runner.invocation(
+            "manage_environment.yaml", trial, extra_vars={variable: True}, tags=["uninstall"], kubeconfig=kubeconfig
         )
-
-        run_step(
-            playbook="manage_environment.yaml",
-            extra_vars={
-                "environment_recorder_management_enabled": True,
-            },
-            tags=["uninstall"],
-            status="Undeploying recorders…",
-            failure="Environment undeploy",
-            verbose=verbose,
-            kubeconfig=kubeconfig,
-            trial=trial,
-        )
-
-        run_step(
-            playbook="manage_environment.yaml",
-            extra_vars={
-                "environment_tool_management_enabled": True,
-            },
-            tags=["uninstall"],
-            status="Undeploying tools…",
-            failure="Environment undeploy",
-            verbose=verbose,
-            kubeconfig=kubeconfig,
-            trial=trial,
-        )
+        run_step(invocation, status=status, failure="Environment undeploy", verbose=verbose)
 
     console.print("[bold green]Environment undeployed successfully.[/bold green]")

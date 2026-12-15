@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validat
 from itbench.models.catalog import LazyCatalog, load_catalog_directory
 from itbench.models.kubernetes import KubernetesObjectKind
 from itbench.models.platform import Platform
-from itbench.paths import repository
+from itbench.repository import repository
 
 
 class PrometheusAlertNames(StrEnum):

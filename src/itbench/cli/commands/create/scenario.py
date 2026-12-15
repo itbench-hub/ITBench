@@ -28,7 +28,7 @@ from itbench.models.scenario import (
     ScenarioFault,
     ScenarioFaultInjection,
 )
-from itbench.paths import repository
+from itbench.repository import repository
 
 _DOMAINS: list[str] = [domain.value for domain in ScenarioDomain]
 

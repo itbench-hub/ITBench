@@ -22,11 +22,13 @@ WORKDIR /itbench
 
 # Install the pinned tools (python, uv, helm) with mise.
 # mise.minimal.toml leaves out the development-only tools
-COPY mise.minimal.toml mise.toml
-COPY mise.minimal.lock mise.lock
+COPY components/runner/mise.toml mise.toml
+COPY components/runner/mise.lock mise.lock
 
 RUN mise trust && \
     mise install
+
+COPY components/runner/ansible.cfg ansible.cfg
 
 # Install Python dependencies using uv lockfile
 COPY pyproject.toml pyproject.toml
@@ -42,6 +44,7 @@ COPY inventory/ inventory/
 COPY project/ project/
 COPY scenarios/ scenarios/
 COPY library/ library/
+
 
 COPY README.md README.md
 

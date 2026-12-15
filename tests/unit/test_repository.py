@@ -1,18 +1,14 @@
-"""Tests for the ITBench repository and workspace path resolvers."""
-
-import uuid
+"""Tests for the ITBench repository path resolver."""
 
 from pathlib import Path
 
 import pytest
 
-from itbench.paths import ITBenchRepository, ITBenchWorkspace
-from itbench.run import DEFAULT_RUN_ID
+from itbench.repository import ITBenchRepository
 
 
 def test_explicit_root_wins_over_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path / "env"))
-    monkeypatch.delenv("ITBENCH_LIBRARY_PATH", raising=False)
 
     repo = ITBenchRepository(tmp_path / "explicit")
 
@@ -39,7 +35,6 @@ def test_repository_path_env_var_is_read_on_every_access(tmp_path: Path, monkeyp
 
 def test_default_is_source_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ITBENCH_REPOSITORY_PATH", raising=False)
-    monkeypatch.delenv("ITBENCH_LIBRARY_PATH", raising=False)
 
     repo = ITBenchRepository()
 
@@ -47,50 +42,21 @@ def test_default_is_source_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
     assert repo.group_vars.is_dir()
     assert repo.tools_defaults.is_dir()
     assert repo.applications_defaults.is_dir()
-    assert repo.recorders_defaults.is_dir()
     assert repo.faults.is_dir()
     assert repo.applications.is_dir()
     assert repo.scenarios.is_dir()
 
 
 def test_library_follows_repository_path_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("ITBENCH_LIBRARY_PATH", raising=False)
     monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
 
     assert ITBenchRepository().library == tmp_path.resolve() / "library"
 
 
-def test_library_path_env_var_overrides_repository_library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path / "repo"))
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "downloaded"))
+def test_root_defaults_to_the_directory_containing_src(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ITBENCH_REPOSITORY_PATH", raising=False)
 
-    repo = ITBenchRepository()
-
-    assert repo.library == (tmp_path / "downloaded").resolve()
-    assert repo.scenarios == (tmp_path / "downloaded").resolve() / "scenarios"
-    assert repo.schemas == (tmp_path / "repo").resolve() / "schemas" / "json"
-
-
-def test_library_path_env_var_is_read_on_every_access(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = ITBenchRepository()
-
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "a"))
-    first = repo.library
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "b"))
-
-    assert first != repo.library
-
-
-def test_root_is_the_closest_directory_with_a_github_directory(tmp_path: Path) -> None:
-    (tmp_path / ".github").mkdir()
-    nested = tmp_path / "a" / "b"
-    nested.mkdir(parents=True)
-
-    assert ITBenchRepository._find_root(nested) == tmp_path
-
-
-def test_root_falls_back_to_the_source_checkout_without_a_github_directory(tmp_path: Path) -> None:
-    assert ITBenchRepository._find_root(tmp_path) == Path(__file__).parents[2]
+    assert ITBenchRepository().root == Path(__file__).resolve().parents[2]
 
 
 def test_ansible_config_and_role_paths(tmp_path: Path) -> None:
@@ -100,6 +66,14 @@ def test_ansible_config_and_role_paths(tmp_path: Path) -> None:
     assert repo.inventory == tmp_path / "inventory"
     assert repo.faults_role_tasks == tmp_path / "project" / "roles" / "faults" / "tasks"
     assert repo.group_vars_file("all", "aws") == tmp_path / "inventory" / "group_vars" / "all" / "aws.yaml"
+
+
+def test_write_group_vars_creates_file_and_parents(tmp_path: Path) -> None:
+    repo = ITBenchRepository(tmp_path)
+    target = repo.write_group_vars("all", "aws", "---\naws_region: us-east-1\n")
+
+    assert target == tmp_path / "inventory" / "group_vars" / "all" / "aws.yaml"
+    assert target.read_text(encoding="utf-8") == "---\naws_region: us-east-1\n"
 
 
 def test_scenario_ids_are_numeric_and_ordered(tmp_path: Path) -> None:
@@ -193,69 +167,3 @@ def test_add_fault_task_keeps_an_existing_task(tmp_path: Path) -> None:
     path = repo.add_fault_task("my-fault", "second\n")
 
     assert path.read_text(encoding="utf-8") == "first\n"
-
-
-def test_workspace_root_is_below_the_home_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-
-    assert ITBenchWorkspace().root == tmp_path / ".itbench"
-    assert ITBenchWorkspace().runs_directory == tmp_path / ".itbench" / "runs"
-
-
-def test_workspace_explicit_root_wins_over_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-
-    assert ITBenchWorkspace(tmp_path / "explicit").root == tmp_path / "explicit"
-
-
-def test_workspace_run_defaults_to_the_default_run(tmp_path: Path) -> None:
-    run = ITBenchWorkspace(tmp_path).run()
-
-    assert run.id == DEFAULT_RUN_ID
-    assert run.scenario is None
-    assert run.directory == tmp_path / "runs" / str(DEFAULT_RUN_ID) / "default"
-
-
-def test_workspace_new_run_has_a_new_id_and_creates_nothing(tmp_path: Path) -> None:
-    workspace = ITBenchWorkspace(tmp_path)
-
-    first = workspace.new_run(5)
-    second = workspace.new_run(5)
-
-    assert first.id != second.id
-    assert first.scenario == 5
-    assert not first.directory.exists()
-
-
-def test_workspace_add_run_creates_the_directory(tmp_path: Path) -> None:
-    run = ITBenchWorkspace(tmp_path).add_run(5)
-
-    assert run.directory.is_dir()
-    assert run.directory == tmp_path / "runs" / str(run.id) / "5"
-
-
-def test_workspace_add_run_uses_the_given_id(tmp_path: Path) -> None:
-    run_id = uuid.uuid4()
-
-    run = ITBenchWorkspace(tmp_path).add_run(5, run_id)
-
-    assert run.id == run_id
-    assert run.directory.is_dir()
-
-
-def test_workspace_runs_is_empty_without_a_workspace(tmp_path: Path) -> None:
-    assert ITBenchWorkspace(tmp_path).runs() == []
-
-
-def test_workspace_runs_lists_runs_by_id_and_scenario(tmp_path: Path) -> None:
-    workspace = ITBenchWorkspace(tmp_path)
-    first, second = sorted([uuid.uuid4(), uuid.uuid4()])
-    runs = tmp_path / "runs"
-    for path in (runs / str(second) / "default", runs / str(first) / "7", runs / str(first) / "default"):
-        path.mkdir(parents=True)
-    (runs / "not-a-uuid").mkdir()
-    (runs / str(first) / "other").mkdir()
-    (runs / str(second) / "file").write_text("x", encoding="utf-8")
-    (runs / str(uuid.uuid4())).write_text("a file", encoding="utf-8")
-
-    assert [(run.id, run.scenario) for run in workspace.runs()] == [(first, 7), (first, None), (second, None)]

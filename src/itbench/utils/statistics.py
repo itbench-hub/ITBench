@@ -8,12 +8,12 @@ from typing import Any
 SUBJECTS = ("faults", "applications", "waiters")
 
 
-@dataclass
-class Usage:
+@dataclass(frozen=True)
+class PrimitiveUsage:
     """How often one primitive is referenced: total references and the scenarios that make them."""
 
     uses: int = 0
-    scenarios: set[str] = field(default_factory=set)
+    scenarios: frozenset[str] = field(default_factory=frozenset)
 
     def sorted_scenarios(self) -> list[int]:
         """Return the scenario ids as integers in ascending order (scenario directories are numeric)."""
@@ -52,7 +52,7 @@ _EXTRACTORS = {
 }
 
 
-def compute_usage(subject: str, scenarios: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, Usage]:
+def compute_usage(subject: str, scenarios: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, PrimitiveUsage]:
     """Count how often each *subject* is referenced across *scenarios*.
 
     *subject* is one of ``faults``, ``applications``, ``waiters`` or ``domains``. *scenarios* is an
@@ -60,16 +60,19 @@ def compute_usage(subject: str, scenarios: Iterable[tuple[str, Mapping[str, Any]
     ``uses`` counts every reference; ``scenarios`` holds each referencing scenario once.
     """
     extract = _EXTRACTORS[subject]
-    usage: defaultdict[str, Usage] = defaultdict(Usage)
+    uses_count: defaultdict[str, int] = defaultdict(int)
+    scenarios_map: defaultdict[str, set[str]] = defaultdict(set)
     for scenario_id, data in scenarios:
         for item_id in extract(data):
-            entry = usage[item_id]
-            entry.uses += 1
-            entry.scenarios.add(scenario_id)
-    return dict(usage)
+            uses_count[item_id] += 1
+            scenarios_map[item_id].add(scenario_id)
+    return {
+        item_id: PrimitiveUsage(uses=count, scenarios=frozenset(scenarios_map[item_id]))
+        for item_id, count in uses_count.items()
+    }
 
 
-def usage_rows(usage: Mapping[str, Usage]) -> dict[str, dict[str, Any]]:
+def usage_rows(usage: Mapping[str, PrimitiveUsage]) -> dict[str, dict[str, Any]]:
     """Convert usage into plain ``{"uses": n, "scenarios": [...]}`` dictionaries keyed by id."""
     return {
         item_id: {"uses": entry.uses, "scenarios": entry.sorted_scenarios()} for item_id, entry in sorted(usage.items())

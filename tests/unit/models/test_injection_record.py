@@ -6,11 +6,11 @@ from pydantic import ValidationError
 
 from itbench.models.ground_truth import GroundTruthObjectAction
 from itbench.models.injection_record import (
-    InjectionRecordDuration,
     InjectionRecordEntry,
     InjectionRecordMetadata,
     InjectionRecordStatus,
     InjectionRecordStatusType,
+    InjectionRecordSummary,
     InjectionRecordWaiterPhase,
     WaiterRecordMetadata,
 )
@@ -107,14 +107,26 @@ def test_waiter_metadata_rejects_an_unknown_phase() -> None:
         WaiterRecordMetadata.model_validate_json('{"waiter": {"id": "pause-execution", "index": 0, "phase": "during"}}')
 
 
-def test_duration_file() -> None:
-    duration = InjectionRecordDuration.model_validate_json(
+def test_summary_file() -> None:
+    summary = InjectionRecordSummary.model_validate_json(
         '{"started": "2026-12-09T15:36:00.000000Z", "ended": "2026-12-09T15:37:00.000000Z"}'
     )
 
-    assert (duration.ended - duration.started).total_seconds() == 60
+    assert (summary.ended - summary.started).total_seconds() == 60
 
 
-def test_duration_file_requires_both_times() -> None:
+def test_summary_file_ignores_the_keys_of_the_role() -> None:
+    faults = InjectionRecordSummary.model_validate_json(
+        '{"started": "2026-12-09T15:36:00Z", "ended": "2026-12-09T15:37:00Z",'
+        ' "injections": {"count": 1, "random": {"seed": 7}}}'
+    )
+    waiters = InjectionRecordSummary.model_validate_json(
+        '{"started": "2026-12-09T15:36:00Z", "ended": "2026-12-09T15:37:00Z", "waiters": 2}'
+    )
+
+    assert faults.ended == waiters.ended
+
+
+def test_summary_file_requires_both_times() -> None:
     with pytest.raises(ValidationError):
-        InjectionRecordDuration.model_validate_json('{"started": "2026-12-09T15:36:00Z"}')
+        InjectionRecordSummary.model_validate_json('{"started": "2026-12-09T15:36:00Z"}')

@@ -58,8 +58,8 @@ def test_create_scenario_command_success(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_input: io.BytesIO
 ) -> None:
     runner = CliRunner()
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
-    scenarios_dir = tmp_path / "scenarios"
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
+    scenarios_dir = tmp_path / "library" / "scenarios"
     first_app_id = next(iter(APPLICATION_CATALOG.keys()))
     # TODO: Pick a fault that is guaranteed to have targets so the confirm sequence is deterministic.
     fault_id_with_targets = next(fid for fid, f in FAULT_CATALOG.items() if f.targets)

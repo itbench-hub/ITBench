@@ -40,7 +40,7 @@ _SCENARIO: dict[str, Any] = {
 
 
 def _write_scenario(library: Path, scenario_id: str, scenario: dict[str, Any] | None = None) -> None:
-    directory = library / "scenarios" / scenario_id
+    directory = library / "library" / "scenarios" / scenario_id
     directory.mkdir(parents=True)
     (directory / "scenario.yaml").write_text(yaml.safe_dump(scenario or _SCENARIO), encoding="utf-8")
 
@@ -49,7 +49,7 @@ def _invoke(library: Path, args: list[str]) -> Any:
     return CliRunner().invoke(
         explain_scenario,
         args,
-        env={"ITBENCH_LIBRARY_PATH": str(library), "COLUMNS": "200"},
+        env={"ITBENCH_REPOSITORY_PATH": str(library), "COLUMNS": "200"},
     )
 
 
@@ -164,13 +164,12 @@ def test_explain_scenario_rejects_path_traversal(tmp_path: Path) -> None:
 
     result = _invoke(tmp_path, ["../.."])
 
-    assert result.exit_code == 1
-    assert "not found" in result.output
+    assert result.exit_code == 2
 
 
 def test_explain_scenario_invalid_yaml(tmp_path: Path) -> None:
     _write_scenario(tmp_path, "16")
-    (tmp_path / "scenarios" / "16" / "scenario.yaml").write_text("a: [unclosed", encoding="utf-8")
+    (tmp_path / "library" / "scenarios" / "16" / "scenario.yaml").write_text("a: [unclosed", encoding="utf-8")
 
     result = _invoke(tmp_path, ["16"])
 
@@ -180,7 +179,7 @@ def test_explain_scenario_invalid_yaml(tmp_path: Path) -> None:
 
 def test_explain_scenario_non_mapping_yaml(tmp_path: Path) -> None:
     _write_scenario(tmp_path, "16")
-    (tmp_path / "scenarios" / "16" / "scenario.yaml").write_text("- a\n- b\n", encoding="utf-8")
+    (tmp_path / "library" / "scenarios" / "16" / "scenario.yaml").write_text("- a\n- b\n", encoding="utf-8")
 
     result = _invoke(tmp_path, ["16"])
 

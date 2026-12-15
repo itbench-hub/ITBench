@@ -53,11 +53,11 @@ def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         },
     }
     for name, data in scenarios.items():
-        directory = tmp_path / "scenarios" / name
+        directory = tmp_path / "library" / "scenarios" / name
         directory.mkdir(parents=True)
         (directory / "scenario.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
-    return tmp_path
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
+    return tmp_path / "library"
 
 
 @pytest.mark.parametrize(("command", "key", "item_id"), _COMMANDS)

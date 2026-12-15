@@ -7,7 +7,7 @@ import click
 
 from itbench.cli.render import console
 from itbench.models.waiter import WAITER_CATALOG
-from itbench.paths import repository
+from itbench.repository import repository
 from itbench.utils.scenarios import load_scenario_docs, summarize_scenario
 
 

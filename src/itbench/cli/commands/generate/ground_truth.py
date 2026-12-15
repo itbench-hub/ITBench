@@ -10,6 +10,7 @@ from itbench.cli.options import trial_options
 from itbench.cli.render import console, dump_structured, fail
 from itbench.run import ITBenchTrial
 from itbench.utils.ground_truth import GroundTruthError, derive_ground_truth
+from itbench.workspace import workspace
 
 DEFAULT_OUTPUT_NAME = "ground-truth.yaml"
 
@@ -40,14 +41,15 @@ DEFAULT_OUTPUT_NAME = "ground-truth.yaml"
 )
 def generate_ground_truth_command(trial: ITBenchTrial, output_path: Path | None, output_format: str) -> None:
     """Write one ground truth file for the trial."""
-    if not trial.directory.is_dir():
-        fail(f"[red]Trial directory {escape(str(trial.directory))} does not exist.[/red]")
+    directory = workspace.runs.trial(trial).directory
+    if not directory.is_dir():
+        fail(f"[red]Trial directory {escape(str(directory))} does not exist.[/red]")
     try:
-        ground_truth = derive_ground_truth(trial.directory)
+        ground_truth = derive_ground_truth(directory)
     except GroundTruthError as exc:
         fail(f"[red]{escape(str(exc))}[/red]")
 
-    target = output_path or trial.directory / DEFAULT_OUTPUT_NAME
+    target = output_path or directory / DEFAULT_OUTPUT_NAME
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
         dump_structured(ground_truth.model_dump(mode="json", by_alias=True), output_format) + "\n", encoding="utf-8"

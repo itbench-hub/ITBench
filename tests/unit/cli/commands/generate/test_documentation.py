@@ -76,9 +76,7 @@ def test_generate_waiters_documentation_content(docs_dir: Path) -> None:
     assert WAITER_CATALOG[waiter_id].name in content
 
 
-def test_generate_scenarios_documentation_with_scenarios(
-    tmp_path: Path, docs_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_generate_scenarios_documentation_with_scenarios(tmp_path: Path, docs_dir: Path) -> None:
     scenario_dir = tmp_path / "library" / "scenarios" / "1"
     scenario_dir.mkdir(parents=True)
     scenario = {
@@ -86,7 +84,6 @@ def test_generate_scenarios_documentation_with_scenarios(
         "faults": [{"injections": [{"id": "scaled-to-zero-kubernetes-workload"}]}],
     }
     (scenario_dir / "scenario.yaml").write_text(yaml.dump(scenario), encoding="utf-8")
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path / "library"))
 
     result = CliRunner().invoke(generate_documentation_command, [])
 

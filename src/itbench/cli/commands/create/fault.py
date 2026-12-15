@@ -22,7 +22,7 @@ from itbench.models.fault import (
 )
 from itbench.models.kubernetes import KubernetesObjectKind
 from itbench.models.platform import Platform
-from itbench.paths import repository
+from itbench.repository import repository
 
 _INJECT_TASK_TEMPLATE = Template("""\
 ---

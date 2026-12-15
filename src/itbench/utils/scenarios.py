@@ -18,16 +18,6 @@ def summarize_scenario(scenario_id: str, data: dict[str, Any]) -> dict[str, Any]
     }
 
 
-def known_scenario_ids(scenarios_dir: Path) -> list[str]:
-    """Return the ids of all scenario directories in *scenarios_dir*, in numeric order.
-
-    A missing *scenarios_dir* yields an empty list.
-    """
-    if not scenarios_dir.is_dir():
-        return []
-    return sorted((d.name for d in scenarios_dir.iterdir() if d.name.isdigit()), key=int)
-
-
 def load_scenario_docs(
     scenarios_dir: Path,
     on_error: Callable[[str, Exception], None] | None = None,

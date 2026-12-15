@@ -60,10 +60,11 @@ Everything a trial writes goes under `$HOME/.itbench/`:
 
 ```text
 ~/.itbench/
-├── passwords/vault                          # Ansible vault password
+├── passwords/ansible-vault                  # Ansible vault password
 └── runs/<run>/<scenario>/<trial>/
     ├── .ansible/                            # ansible-runner output and generated passwords (never synced to S3)
-    ├── <group>-fault/duration.json          # written by manage_faults.yaml
+    ├── <group>-fault/                       # injection record, written by manage_faults.yaml
+    ├── recording.json                       # start of the recording window, written by the recorders install
     ├── <recorder volume name>/              # written by the recorders export
     ├── topology-salt                        # copied from .ansible by export records
     └── ground-truth.yaml                    # written by generate ground-truth
@@ -74,12 +75,12 @@ Three keys pick the directory. Every command that works on a trial takes them as
 | Option | Environment variable | Default |
 |---|---|---|
 | `--run` | `ITBENCH_RUN_ID` | the nil UUID, `00000000-0000-0000-0000-000000000000` |
-| `--scenario` | `ITBENCH_SCENARIO` | `default` |
+| `--scenario` | `ITBENCH_SCENARIO` | `0`, which is no scenario of the library |
 | `--trial` | `ITBENCH_TRIAL` | `1` |
 
 A run is one scenario over one or more trials. `schedule benchmark` creates a run ID (or takes `--run`) and every Argo step receives the three keys through the environment, with the workflow volume mounted at `/home/itbench/.itbench`. `inject faults` requires `--scenario`.
 
-Building a run or trial in Python (`itbench.run.ITBenchRun`, `ITBenchTrial`) never creates directories. The playbooks create them. The ClickHouse, MCP, Bank of Anthos and topology-salt secrets are generated once per trial by the `password` lookup and stored in `.ansible`, so a redeploy of the same trial reuses them. Inside Ansible the directory is `itbench_trial_directory`; it falls back to the default trial when `trial_directory` is not passed (Molecule, direct `ansible-playbook`).
+Building a run or trial in Python (`itbench.run.ITBenchRun`, `ITBenchTrial`) never creates directories. The playbooks create them. The ClickHouse, MCP, Bank of Anthos and topology-salt secrets are generated once per trial by the `password` lookup and stored in `.ansible`, so a redeploy of the same trial reuses them. Inside Ansible the directory is `itbench_trial_workspace_directory.records`; it falls back to the default trial when `trial_directory` is not passed (Molecule, direct `ansible-playbook`).
 
 ## Faults and waiters
 

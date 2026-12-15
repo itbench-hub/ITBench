@@ -7,42 +7,33 @@ import yaml
 
 from click.testing import CliRunner
 
+from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
 from itbench.cli.commands.deploy.environment import (
     _applications_extra_vars_from_wizard,
-    _extra_variables_from_scenario,
+    _load_defaults,
     _tools_extra_vars_from_wizard,
     deploy_environment,
 )
-from itbench.paths import workspace
-from itbench.utils.runner import PlaybookError
+from itbench.repository import ITBenchRepository
+from itbench.run import ITBenchRun
+from itbench.workspace import workspace
 
 # ---------------------------------------------------------------------------
-# _extra_variables_from_scenario
+# _load_defaults
 # ---------------------------------------------------------------------------
 
 
-def test_extra_variables_from_scenario_reads_yaml(tmp_path: Path) -> None:
-    scenario_dir = tmp_path / "1"
-    scenario_dir.mkdir()
-    extra_vars = {
-        "applications_opentelemetry_demo_enabled": True,
-        "tools_gateway_enabled": True,
-        "tools_observability_enabled": True,
-    }
-    (scenario_dir / "extra_variables.yaml").write_text(yaml.dump(extra_vars), encoding="utf-8")
+def test_load_defaults_merges_all_yaml_files(tmp_path: Path) -> None:
+    (tmp_path / "a.yaml").write_text("a: 1\nb: 2\n", encoding="utf-8")
+    (tmp_path / "b.yaml").write_text("b: 3\nc: 4\n", encoding="utf-8")
 
-    result = _extra_variables_from_scenario(scenario_dir / "scenario.yaml")
+    result = _load_defaults(tmp_path)
 
-    assert result == extra_vars
+    assert result == {"a": 1, "b": 3, "c": 4}
 
 
-def test_extra_variables_from_scenario_returns_empty_when_no_file(tmp_path: Path) -> None:
-    scenario_dir = tmp_path / "1"
-    scenario_dir.mkdir()
-
-    result = _extra_variables_from_scenario(scenario_dir / "scenario.yaml")
-
-    assert result == {}
+def test_load_defaults_returns_empty_when_no_files(tmp_path: Path) -> None:
+    assert _load_defaults(tmp_path) == {}
 
 
 # ---------------------------------------------------------------------------
@@ -52,35 +43,35 @@ def test_extra_variables_from_scenario_returns_empty_when_no_file(tmp_path: Path
 
 def test_tools_extra_vars_from_wizard_checkbox() -> None:
     defaults = {
-        "tools_gateway_enabled": False,
+        "tools_governance_enabled": False,
         "tools_observability_enabled": False,
         "tools_service_mesh_enabled": False,
     }
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
         patch("questionary.checkbox") as mock_checkbox,
     ):
         mock_stdin.isatty.return_value = True
-        mock_checkbox.return_value.ask.return_value = ["tools_gateway_enabled", "tools_observability_enabled"]
+        mock_checkbox.return_value.ask.return_value = ["tools_governance_enabled", "tools_observability_enabled"]
 
         result = _tools_extra_vars_from_wizard()
 
-    assert result["tools_gateway_enabled"] is True
+    assert result["tools_governance_enabled"] is True
     assert result["tools_observability_enabled"] is True
     assert result["tools_service_mesh_enabled"] is False
 
 
 def test_tools_wizard_preselects_choices_from_role_defaults() -> None:
     defaults = {
-        "tools_gateway_enabled": True,
+        "tools_governance_enabled": True,
         "tools_observability_enabled": False,
         "tools_service_mesh_enabled": True,
     }
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
         patch("questionary.checkbox") as mock_checkbox,
     ):
@@ -91,7 +82,7 @@ def test_tools_wizard_preselects_choices_from_role_defaults() -> None:
 
     choices = mock_checkbox.call_args.kwargs["choices"]
     assert [(c.title, c.value, c.checked) for c in choices] == [
-        ("Gateway", "tools_gateway_enabled", True),
+        ("Governance", "tools_governance_enabled", True),
         ("Observability", "tools_observability_enabled", False),
         ("Service Mesh", "tools_service_mesh_enabled", True),
     ]
@@ -105,7 +96,7 @@ def test_applications_wizard_preselects_choices_from_role_defaults() -> None:
     }
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value=defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
         patch("questionary.checkbox") as mock_checkbox,
     ):
@@ -124,13 +115,13 @@ def test_applications_wizard_preselects_choices_from_role_defaults() -> None:
 
 def test_tools_extra_vars_from_wizard_non_tty() -> None:
     defaults = {
-        "tools_gateway_enabled": False,
+        "tools_governance_enabled": False,
         "tools_observability_enabled": False,
         "tools_service_mesh_enabled": False,
     }
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
         patch("questionary.checkbox") as mock_checkbox,
     ):
@@ -159,7 +150,7 @@ def test_applications_extra_vars_from_wizard_checkbox_and_subforms() -> None:
     }
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value=defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
         patch("questionary.checkbox") as mock_checkbox,
         patch("questionary.confirm"),
@@ -194,7 +185,7 @@ def test_applications_extra_vars_from_wizard_bank_of_anthos_selected() -> None:
     }
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value=defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
         patch("questionary.checkbox") as mock_checkbox,
         patch("questionary.form") as mock_form,
@@ -218,7 +209,7 @@ def test_applications_extra_vars_from_wizard_non_tty() -> None:
     }
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value=defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
         patch("questionary.checkbox") as mock_checkbox,
     ):
@@ -237,133 +228,127 @@ def test_applications_extra_vars_from_wizard_non_tty() -> None:
 
 def test_deploy_environment_full_success(tmp_path: Path) -> None:
     runner = CliRunner()
-    tools_defaults = {"tools_gateway_enabled": False, "tools_observability_enabled": False}
-    apps_defaults = {
+    defaults = {
+        "tools_governance_enabled": False,
+        "tools_observability_enabled": False,
         "applications_bank_of_anthos_enabled": False,
         "applications_microservices_demo_enabled": False,
         "applications_opentelemetry_demo_enabled": False,
     }
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=tools_defaults),
-        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value=apps_defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
-        mock_run.return_value = MagicMock()
 
         result = runner.invoke(deploy_environment, ["--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
     assert "Environment deployed successfully" in result.output
-    mock_run.assert_called_once_with(
-        playbook="manage_environment.yaml",
-        extra_vars={
-            "tools_gateway_enabled": False,
-            "tools_observability_enabled": False,
-            "applications_bank_of_anthos_enabled": False,
-            "applications_microservices_demo_enabled": False,
-            "applications_opentelemetry_demo_enabled": False,
-            "environment_tool_management_enabled": True,
-            "environment_application_management_enabled": True,
-            "environment_agent_management_enabled": True,
-            "environment_recorder_management_enabled": True,
-        },
-        tags=["install"],
-        invocation_id=mock_run.call_args.kwargs["invocation_id"],
-        verbose=False,
-        kubeconfig="/kube.conf",
-        trial=workspace.run().trial(),
-    )
-    assert mock_run.call_args.kwargs["invocation_id"] is not None
+    mock_run.assert_called_once()
+    invocation = mock_run.call_args.args[0]
+    assert invocation.playbook == "manage_environment.yaml"
+    assert invocation.extra_vars == {
+        "tools_governance_enabled": False,
+        "tools_observability_enabled": False,
+        "applications_bank_of_anthos_enabled": False,
+        "applications_microservices_demo_enabled": False,
+        "applications_opentelemetry_demo_enabled": False,
+        "environment_tool_management_enabled": True,
+        "environment_application_management_enabled": True,
+        "environment_agent_management_enabled": True,
+        "environment_recorder_management_enabled": True,
+    }
+    assert invocation.tags == ("install",)
+    assert invocation.kubeconfig == "/kube.conf"
+    assert invocation.trial == ITBenchRun().trial()
+    assert mock_run.call_args.kwargs["verbose"] is False
 
 
 def test_deploy_environment_writes_the_extra_vars_into_the_trial() -> None:
     runner = CliRunner()
-    trial = workspace.run().trial(2)
+    trial = ITBenchRun().trial(2)
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value={}),
-        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value={}),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value={}),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch("ansible_runner.run", return_value=MagicMock(rc=0)) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
-        mock_run.return_value = MagicMock()
 
         result = runner.invoke(deploy_environment, ["--trial", "2", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
-    invocation_id = mock_run.call_args.kwargs["invocation_id"]
-    assert mock_run.call_args.kwargs["trial"] == trial
-    assert (trial.invocations_directory / invocation_id / "extra_vars.json").is_file()
+    kwargs = mock_run.call_args.kwargs
+    artifact_dir = Path(kwargs["artifact_dir"])
+    assert kwargs["extravars"]["trial_number"] == trial.number
+    assert artifact_dir.parent == workspace.runs.trial(trial).invocations_directory
+    assert (artifact_dir / "extra_vars.json").is_file()
 
 
 def test_deploy_environment_only_tools(tmp_path: Path) -> None:
     runner = CliRunner()
-    tools_defaults = {"tools_gateway_enabled": True}
+    tools_defaults = {"tools_governance_enabled": True}
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=tools_defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=tools_defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
-        mock_run.return_value = MagicMock()
 
         result = runner.invoke(deploy_environment, ["--only", "tools", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
     assert mock_run.call_count == 1
-    assert mock_run.call_args.kwargs["playbook"] == "manage_environment.yaml"
-    assert mock_run.call_args.kwargs["extra_vars"]["environment_tool_management_enabled"] is True
-    assert mock_run.call_args.kwargs["extra_vars"]["environment_application_management_enabled"] is False
-    assert mock_run.call_args.kwargs["extra_vars"]["environment_agent_management_enabled"] is False
+    invocation = mock_run.call_args.args[0]
+    assert invocation.playbook == "manage_environment.yaml"
+    assert invocation.extra_vars["environment_tool_management_enabled"] is True
+    assert invocation.extra_vars["environment_application_management_enabled"] is False
+    assert invocation.extra_vars["environment_agent_management_enabled"] is False
 
 
 def test_deploy_environment_only_applications(tmp_path: Path) -> None:
     runner = CliRunner()
-    tools_defaults = {"tools_gateway_enabled": False}
-    apps_defaults = {"applications_opentelemetry_demo_enabled": True}
+    defaults = {"tools_governance_enabled": False, "applications_opentelemetry_demo_enabled": True}
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=tools_defaults),
-        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value=apps_defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
-        mock_run.return_value = MagicMock()
 
         result = runner.invoke(deploy_environment, ["--only", "applications", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
     assert mock_run.call_count == 1
-    assert mock_run.call_args.kwargs["playbook"] == "manage_environment.yaml"
-    assert mock_run.call_args.kwargs["extra_vars"]["environment_tool_management_enabled"] is True
-    assert mock_run.call_args.kwargs["extra_vars"]["environment_application_management_enabled"] is True
-    assert mock_run.call_args.kwargs["extra_vars"]["environment_agent_management_enabled"] is False
+    invocation = mock_run.call_args.args[0]
+    assert invocation.playbook == "manage_environment.yaml"
+    assert invocation.extra_vars["environment_tool_management_enabled"] is True
+    assert invocation.extra_vars["environment_application_management_enabled"] is True
+    assert invocation.extra_vars["environment_agent_management_enabled"] is False
 
 
 def test_deploy_environment_only_recorders(tmp_path: Path) -> None:
     runner = CliRunner()
-    tools_defaults = {"tools_gateway_enabled": False}
+    tools_defaults = {"tools_governance_enabled": False}
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=tools_defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=tools_defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
-        mock_run.return_value = MagicMock()
 
         result = runner.invoke(deploy_environment, ["--only", "recorders", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
     assert mock_run.call_count == 1
-    extra_vars = mock_run.call_args.kwargs["extra_vars"]
-    assert mock_run.call_args.kwargs["playbook"] == "manage_environment.yaml"
+    extra_vars = mock_run.call_args.args[0].extra_vars
+    assert mock_run.call_args.args[0].playbook == "manage_environment.yaml"
     assert extra_vars["environment_tool_management_enabled"] is True
     assert extra_vars["environment_application_management_enabled"] is False
     assert extra_vars["environment_agent_management_enabled"] is False
@@ -372,23 +357,20 @@ def test_deploy_environment_only_recorders(tmp_path: Path) -> None:
 
 def test_deploy_environment_only_agents(tmp_path: Path) -> None:
     runner = CliRunner()
-    tools_defaults = {"tools_gateway_enabled": False}
-    apps_defaults = {"applications_opentelemetry_demo_enabled": False}
+    defaults = {"tools_governance_enabled": False, "applications_opentelemetry_demo_enabled": False}
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=tools_defaults),
-        patch("itbench.cli.commands.deploy.environment._load_applications_defaults", return_value=apps_defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
-        mock_run.return_value = MagicMock()
 
         result = runner.invoke(deploy_environment, ["--only", "agents", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
     assert mock_run.call_count == 1
-    extra_vars = mock_run.call_args.kwargs["extra_vars"]
+    extra_vars = mock_run.call_args.args[0].extra_vars
     assert extra_vars["environment_tool_management_enabled"] is True
     assert extra_vars["environment_application_management_enabled"] is True
     assert extra_vars["environment_agent_management_enabled"] is True
@@ -397,22 +379,22 @@ def test_deploy_environment_only_agents(tmp_path: Path) -> None:
 
 def test_deploy_environment_with_scenario(tmp_path: Path) -> None:
     runner = CliRunner()
-    scenario_dir = tmp_path / "library" / "scenarios" / "5"
+    repo = ITBenchRepository(tmp_path / "repo")
+    scenario_dir = repo.scenarios / "5"
     scenario_dir.mkdir(parents=True)
     (scenario_dir / "scenario.yaml").write_text("{}", encoding="utf-8")
     extra_vars = {
-        "tools_gateway_enabled": True,
+        "tools_governance_enabled": True,
         "tools_observability_enabled": True,
         "applications_opentelemetry_demo_enabled": True,
     }
     (scenario_dir / "extra_variables.yaml").write_text(yaml.dump(extra_vars), encoding="utf-8")
 
     with (
-        patch.dict("os.environ", {"ITBENCH_LIBRARY_PATH": str(tmp_path / "library")}),
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch("itbench.cli.commands.deploy.environment.repository", repo),
+        patch("itbench.cli.options.repository", repo),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
-        mock_run.return_value = MagicMock()
-
         result = runner.invoke(
             deploy_environment,
             ["--scenario", "5", "--kubeconfig", "/kube.conf"],
@@ -420,9 +402,9 @@ def test_deploy_environment_with_scenario(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert mock_run.call_count == 1
-    extra_vars = mock_run.call_args.kwargs["extra_vars"]
-    assert mock_run.call_args.kwargs["playbook"] == "manage_environment.yaml"
-    assert extra_vars["tools_gateway_enabled"] is True
+    extra_vars = mock_run.call_args.args[0].extra_vars
+    assert mock_run.call_args.args[0].playbook == "manage_environment.yaml"
+    assert extra_vars["tools_governance_enabled"] is True
     assert extra_vars["tools_observability_enabled"] is True
     assert extra_vars["applications_opentelemetry_demo_enabled"] is True
     assert extra_vars["environment_tool_management_enabled"] is True
@@ -432,29 +414,29 @@ def test_deploy_environment_with_scenario(tmp_path: Path) -> None:
 
 def test_deploy_environment_with_scenario_forwards_agents_variables(tmp_path: Path) -> None:
     runner = CliRunner()
-    scenario_dir = tmp_path / "library" / "scenarios" / "5"
+    repo = ITBenchRepository(tmp_path / "repo")
+    scenario_dir = repo.scenarios / "5"
     scenario_dir.mkdir(parents=True)
     (scenario_dir / "scenario.yaml").write_text("{}", encoding="utf-8")
     extra_vars = {
-        "tools_gateway_enabled": True,
+        "tools_governance_enabled": True,
         "agents_diagnosis_enabled": True,
         "agents_remediation_enabled": False,
     }
     (scenario_dir / "extra_variables.yaml").write_text(yaml.dump(extra_vars), encoding="utf-8")
 
     with (
-        patch.dict("os.environ", {"ITBENCH_LIBRARY_PATH": str(tmp_path / "library")}),
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch("itbench.cli.commands.deploy.environment.repository", repo),
+        patch("itbench.cli.options.repository", repo),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
-        mock_run.return_value = MagicMock()
-
         result = runner.invoke(
             deploy_environment,
             ["--scenario", "5", "--kubeconfig", "/kube.conf"],
         )
 
     assert result.exit_code == 0
-    extra_vars = mock_run.call_args.kwargs["extra_vars"]
+    extra_vars = mock_run.call_args.args[0].extra_vars
     assert extra_vars["agents_diagnosis_enabled"] is True
     assert extra_vars["agents_remediation_enabled"] is False
     assert extra_vars["environment_agent_management_enabled"] is True
@@ -462,14 +444,16 @@ def test_deploy_environment_with_scenario_forwards_agents_variables(tmp_path: Pa
 
 def test_deploy_environment_missing_scenario_suggests_close_matches(tmp_path: Path) -> None:
     runner = CliRunner()
+    repo = ITBenchRepository(tmp_path / "repo")
     for scenario_id in ("120", "121"):
-        scenario_dir = tmp_path / "library" / "scenarios" / scenario_id
+        scenario_dir = repo.scenarios / scenario_id
         scenario_dir.mkdir(parents=True)
         (scenario_dir / "scenario.yaml").write_text("{}", encoding="utf-8")
 
     with (
-        patch.dict("os.environ", {"ITBENCH_LIBRARY_PATH": str(tmp_path / "library")}),
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch("itbench.cli.commands.deploy.environment.repository", repo),
+        patch("itbench.cli.options.repository", repo),
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         result = runner.invoke(
             deploy_environment,
@@ -485,7 +469,7 @@ def test_deploy_environment_missing_scenario_suggests_close_matches(tmp_path: Pa
 def test_deploy_environment_scenario_must_be_an_integer() -> None:
     runner = CliRunner()
 
-    with patch("itbench.cli.playbook.run_playbook") as mock_run:
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
         result = runner.invoke(deploy_environment, ["--scenario", "../x", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 2
@@ -494,15 +478,14 @@ def test_deploy_environment_scenario_must_be_an_integer() -> None:
 
 def test_deploy_environment_verbose_streams_ansible_output() -> None:
     runner = CliRunner()
-    tools_defaults = {"tools_gateway_enabled": False}
+    tools_defaults = {"tools_governance_enabled": False}
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=tools_defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=tools_defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook") as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
-        mock_run.return_value = MagicMock()
 
         result = runner.invoke(deploy_environment, ["-v", "--only", "tools", "--kubeconfig", "/kube.conf"])
 
@@ -512,13 +495,13 @@ def test_deploy_environment_verbose_streams_ansible_output() -> None:
 
 def test_deploy_environment_playbook_failure_aborts_later_steps(tmp_path: Path) -> None:
     runner = CliRunner()
-    tools_defaults = {"tools_gateway_enabled": False}
-    error = PlaybookError("manage_environment.yaml", 2, tmp_path, output="TASK [boom] fatal")
+    tools_defaults = {"tools_governance_enabled": False}
+    error = AnsiblePlaybookError("manage_environment.yaml", 2, tmp_path, output="TASK [boom] fatal")
 
     with (
-        patch("itbench.cli.commands.deploy.environment._load_tools_defaults", return_value=tools_defaults),
+        patch("itbench.cli.commands.deploy.environment._load_defaults", return_value=tools_defaults),
         patch("itbench.cli.commands.deploy.environment.sys.stdin") as mock_stdin,
-        patch("itbench.cli.playbook.run_playbook", side_effect=error) as mock_run,
+        patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error) as mock_run,
     ):
         mock_stdin.isatty.return_value = False
 
