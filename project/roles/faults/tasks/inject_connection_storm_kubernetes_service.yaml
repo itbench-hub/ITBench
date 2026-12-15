@@ -38,13 +38,13 @@
               - name: load-generator
                 image: "{{ image_ubi10_python314_minimal.reference }}"
                 command:
-                  - python3.14
+                  - python
+                args:
                   - -c
-                  - >-
-                    import socket, threading, time;
-                    host = {{ faults_target_service.resources[0].metadata.name | ansible.builtin.to_json }};
-                    port = {{ faults_target_port }};
-
+                  - |
+                    import socket, threading, time
+                    host = {{ faults_target_service.resources[0].metadata.name | ansible.builtin.to_json }}
+                    port = {{ faults_target_port }}
                     def storm():
                         while True:
                             try:
@@ -52,8 +52,8 @@
                                 s.sendall(b"GET / HTTP/1.1\r\nHost: %b\r\n\r\n" % host.encode())
                             except Exception:
                                 time.sleep(0.01)
-
-                    [threading.Thread(target=storm, daemon=True).start() for _ in range(200)];
+                    for _ in range(200):
+                        threading.Thread(target=storm, daemon=True).start()
                     while True:
                         time.sleep(3600)
                 securityContext:
@@ -63,6 +63,7 @@
                       - ALL
             securityContext:
               runAsNonRoot: true
+              runAsUser: 1001
               seccompProfile:
                 type: RuntimeDefault
             tolerations:
@@ -72,6 +73,7 @@
                 value: "true"
     state: present
     wait: true
+    wait_timeout: 300
   register: faults_target_load_generator
 
 - name: Write injection record
