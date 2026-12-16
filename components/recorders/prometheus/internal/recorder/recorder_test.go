@@ -1,7 +1,9 @@
 package recorder_test
 
 import (
+	"compress/gzip"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -94,61 +96,93 @@ func TestRun(t *testing.T) {
 	}
 
 	outDir := t.TempDir()
-	t1 := time.Now().UTC()
-	time.Sleep(3 * time.Second)
-	t2 := time.Now().UTC()
+	start := time.Now().UTC()
+	time.Sleep(5 * time.Second)
+	end := time.Now().UTC()
 
 	namespaces := []string{"test-ns"}
-	if err := recorder.Run(ctx, endpoint, "", outDir, namespaces, t1, t2); err != nil {
+	if err := recorder.Run(ctx, endpoint, "", outDir, namespaces, start, end); err != nil {
 		t.Fatalf("recorder.Run: %v", err)
 	}
 
-	// The metrics of a snapshot are written to the snapshots/<timestamp> directory.
-	// The first snapshot is the recording start, so only the second one has a window.
-	assertFileNotEmpty(t, filepath.Join(outDir, "snapshots", t2.Format("2006-01-02T15-04-05.000000"), "metrics_pod", "pod_test-pod.tsv.gz"))
-
-	entries, err := os.ReadDir(outDir)
-	if err != nil {
-		t.Fatalf("read output dir: %v", err)
-	}
-	var alertFiles []os.DirEntry
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			alertFiles = append(alertFiles, entry)
+	// One export covers the whole window, with no snapshot directories and no filtered copies.
+	assertFileNotEmpty(t, filepath.Join(outDir, "metrics_pod", "pod_test-pod.tsv.gz"))
+	for _, rel := range []string{"snapshots", filepath.Join("metrics_pod", "pod_test-pod_filtered.tsv.gz")} {
+		if _, err := os.Stat(filepath.Join(outDir, rel)); err == nil {
+			t.Errorf("unexpected %s", rel)
 		}
 	}
-	if len(alertFiles) != 2 {
-		t.Fatalf("expected 2 alert files for 2 snapshots, got %d", len(alertFiles))
-	}
 
-	for _, entry := range alertFiles {
-		data, err := os.ReadFile(filepath.Join(outDir, entry.Name()))
+	// The alert is exported as samples, so its rows can show the evaluation times and any gaps.
+	rows := readTSV(t, filepath.Join(outDir, "alerts.tsv.gz"))
+	if len(rows) < 2 {
+		t.Fatalf("expected several alert samples over 5s at a 1s evaluation interval, got %d", len(rows))
+	}
+	var previous time.Time
+	for _, row := range rows {
+		if row["alert_name"] != "AlwaysFiring" {
+			t.Errorf("unexpected alert %q", row["alert_name"])
+		}
+		if row["alert_state"] != "firing" {
+			t.Errorf("expected state firing, got %q", row["alert_state"])
+		}
+		var tags map[string]string
+		if err := json.Unmarshal([]byte(row["tags"]), &tags); err != nil {
+			t.Fatalf("tags %q are not JSON: %v", row["tags"], err)
+		}
+		if tags["severity"] != "critical" {
+			t.Errorf("expected the severity label in tags, got %v", tags)
+		}
+		sampleTime, err := time.Parse("2006-01-02 15:04:05.000", row["timestamp"])
 		if err != nil {
-			t.Fatalf("read output: %v", err)
+			t.Fatalf("parse sample time %q: %v", row["timestamp"], err)
 		}
-
-		var alerts []recorder.AlertSnapshot
-		if err := json.Unmarshal(data, &alerts); err != nil {
-			t.Fatalf("parse output JSON: %v", err)
+		if !previous.IsZero() && !sampleTime.After(previous) {
+			t.Errorf("alert samples are not in time order: %s after %s", sampleTime, previous)
 		}
-		if len(alerts) == 0 {
-			t.Fatalf("expected at least one firing alert in output file %s, got none", entry.Name())
-		}
-
-		found := false
-		for _, a := range alerts {
-			if a.Labels["alertname"] == "AlwaysFiring" {
-				found = true
-				if a.State != "firing" {
-					t.Errorf("expected state to be firing, got %s", a.State)
-				}
-				break
-			}
-		}
-		if !found {
-			t.Errorf("expected AlwaysFiring alert in output file %s, got: %s", entry.Name(), string(data))
-		}
+		previous = sampleTime
 	}
+
+	// A window that ends before it starts is an error, not an empty export.
+	if err := recorder.Run(ctx, endpoint, "", t.TempDir(), namespaces, end, start); err == nil {
+		t.Errorf("expected an error when the end is before the start")
+	}
+}
+
+// readTSV reads a gzip-compressed TSV file into one map per row, keyed by the header.
+func readTSV(t *testing.T, path string) []map[string]string {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer f.Close()
+
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatalf("gunzip %s: %v", path, err)
+	}
+	defer gz.Close()
+
+	r := csv.NewReader(gz)
+	r.Comma = '\t'
+	records, err := r.ReadAll()
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	if len(records) == 0 {
+		t.Fatalf("%s has no header", path)
+	}
+
+	rows := make([]map[string]string, 0, len(records)-1)
+	for _, record := range records[1:] {
+		row := make(map[string]string, len(record))
+		for i, header := range records[0] {
+			row[header] = record[i]
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // waitForMetric polls Prometheus /api/v1/query until the query returns at least one result

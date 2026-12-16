@@ -72,7 +72,9 @@ def inject_faults(trial: ITBenchTrial, kubeconfig: str, verbose: bool) -> None:
     scenario_id = trial.run.scenario
     groups = _fault_groups(scenario_id)
     if not groups:
-        fail(f"[red]Scenario {scenario_id} does not define any faults.[/red]")
+        # A scenario without faults is valid, for example a FinOps scenario that only observes.
+        console.print(f"[dim]Scenario {scenario_id} does not define any faults, so there is nothing to inject.[/dim]")
+        return
 
     console.print(f"[dim]Injecting {len(groups)} fault group(s)…[/dim]")
     with ThreadPoolExecutor(max_workers=len(groups)) as pool:

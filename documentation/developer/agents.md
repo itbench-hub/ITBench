@@ -78,10 +78,10 @@ A server that was not installed is `null`, and so is the kubeconfig of an agent 
 
 ```shell
 uv run itbench generate bundle --kubeconfig ~/.kube/config > bundle.json
-uv run itbench generate bundle --scenario 5 --duration 30 --output ./agent --kubeconfig ~/.kube/config
+uv run itbench generate bundle --duration 30 --output ./agent --kubeconfig ~/.kube/config
 ```
 
-- The MCP half is written at deploy time. The kubeconfig half is minted when the command runs, because the tokens expire (15 to 60 minutes, `--duration`, or `recorders_benchmark_duration_minutes` of the scenario).
+- The MCP half is written at deploy time. The kubeconfig half is minted when the command runs, because the tokens expire (15 to 60 minutes, 15 by default, set with `--duration`).
 - The bundle holds credentials. With `--output` the file is written readable by the owner only.
 - To get a single kubeconfig, use `itbench generate kubeconfig --mission diagnosis|remediation`.
 - On macOS the Gateway address is not usable with `cloud-provider-kind`. See [`clusters/kind/README.md`](../../clusters/kind/README.md).

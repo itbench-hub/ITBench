@@ -161,8 +161,8 @@ def test_inject_faults_scenario_without_faults(repository: ITBenchRepository) ->
     ):
         result = CliRunner().invoke(inject_faults, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
 
-    assert result.exit_code == 1
-    assert "does not define any faults" in result.output
+    assert result.exit_code == 0
+    assert "nothing to inject" in result.output
     mock_run.assert_not_called()
 
 

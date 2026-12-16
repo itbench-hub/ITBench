@@ -80,7 +80,7 @@ Three keys pick the directory. Every command that works on a trial takes them as
 
 A run is one scenario over one or more trials. `schedule benchmark` creates a run ID (or takes `--run`) and every Argo step receives the three keys through the environment, with the workflow volume mounted at `/home/itbench/.itbench`. `inject faults` requires `--scenario`.
 
-Building a run or trial in Python (`itbench.run.ITBenchRun`, `ITBenchTrial`) never creates directories. The playbooks create them. The ClickHouse, MCP, Bank of Anthos and topology-salt secrets are generated once per trial by the `password` lookup and stored in `.ansible`, so a redeploy of the same trial reuses them. Inside Ansible the directory is `itbench_trial_workspace_directory.records`; it falls back to the default trial when `trial_directory` is not passed (Molecule, direct `ansible-playbook`).
+Building a run or trial in Python (`itbench.run.ITBenchRun`, `ITBenchTrial`) never creates directories. The playbooks create them. The ClickHouse, MCP, Bank of Anthos and topology-salt secrets are generated once per trial by the `password` lookup and stored in `.ansible`, so a redeploy of the same trial reuses them. Inside Ansible the directories are `itbench_trial_workspace_directory.records` and `itbench_trial_workspace_directory.passwords`. The CLI passes them as an extra variable, so a direct `ansible-playbook` run must pass `itbench_trial_workspace_directory` itself.
 
 ## Faults and waiters
 

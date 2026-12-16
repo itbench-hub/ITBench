@@ -19,6 +19,24 @@
     - recorders_observability_namespace.resources | ansible.builtin.length == 1
     - recorders_recordable_namespaces.resources | ansible.builtin.length > 0
   block:
+    # The recorders export from the install of the recorders (`recording.json`) until now.
+    - name: Retrieve start of the recording window
+      ansible.builtin.stat:
+        path: "{{ [itbench_trial_workspace_directory.records, 'recording.json'] | ansible.builtin.path_join }}"
+      register: recorders_recording_file
+
+    - name: Fail export without a start of the recording window
+      ansible.builtin.fail:
+        msg: >-
+          {{ recorders_recording_file.stat.path }} was not found, so there is no start for the recording window.
+          Deploy the recorders for this trial before exporting.
+      when:
+        - not recorders_recording_file.stat.exists
+
+    - name: Read start of the recording window
+      ansible.builtin.set_fact:
+        recorders_recording_start: "{{ (lookup('ansible.builtin.file', recorders_recording_file.stat.path) | ansible.builtin.from_json).started }}"
+
     - name: Import Clickhouse Recorder export tasks
       ansible.builtin.import_tasks:
         file: export_clickhouse.yaml
@@ -31,12 +49,12 @@
 # checked later. It only exists when the collector was installed for this trial.
 - name: Retrieve salt of the Kubernetes topology collector
   ansible.builtin.stat:
-    path: "{{ [itbench_password_directory, 'topology-salt'] | ansible.builtin.path_join }}"
+    path: "{{ [itbench_trial_workspace_directory.passwords, 'topology-salt'] | ansible.builtin.path_join }}"
   register: recorders_topology_salt
 
 - name: Copy salt of the Kubernetes topology collector to the trial directory
   ansible.builtin.copy:
-    dest: "{{ [itbench_trial_directory, 'topology-salt'] | ansible.builtin.path_join }}"
+    dest: "{{ [itbench_trial_workspace_directory.records, 'topology-salt'] | ansible.builtin.path_join }}"
     mode: "0644"
     src: "{{ recorders_topology_salt.stat.path }}"
   when:

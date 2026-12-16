@@ -17,6 +17,11 @@ spec:
         value: full
       - name: environment_secret
         value: environment-1-kubeconfig
+      # Whether the trial directory is kept in S3 (`argo_storage_enabled`, rendered when the WorkflowTemplate is
+      # configured). Without it, nothing is synced, restored or exported: the benchmark runs and saves no data, as in the
+      # leaderboard.
+      - name: storage_enabled
+        value: "[[ argo_storage_enabled | lower ]]"
       - name: trial
         value: "1"
   entrypoint: scenario-execution
@@ -65,38 +70,39 @@ spec:
                 - name: args
                   value: deploy environment --scenario {{workflow.parameters.scenario}}
 
-          - name: pre-injection-pause
-            template: pause-step
-            depends: "deploy-environment.Succeeded || deploy-environment.Skipped"
-            when: "{{workflow.parameters.workflow_variant}} != teardown"
-            arguments:
-              parameters:
-                - name: duration
-                  value: "2m"
-
           - name: inject-faults
             template: run-itbench-step
-            depends: "pre-injection-pause.Succeeded || pre-injection-pause.Skipped"
+            depends: "deploy-environment.Succeeded || deploy-environment.Skipped"
             when: "{{workflow.parameters.workflow_variant}} != teardown"
             arguments:
               parameters:
                 - name: args
                   value: inject faults --scenario {{workflow.parameters.scenario}}
 
-          - name: teardown-pause
-            template: pause-step
-            depends: "inject-faults.Succeeded || inject-faults.Skipped"
-            when: "{{workflow.parameters.workflow_variant}} == full"
+          # Each Workflow has its own volume, so the `setup` Workflow hands the trial directory to the `teardown`
+          # Workflow through S3. It runs whether or not the steps above succeeded.
+          - name: sync-after-setup
+            template: sync-injection-records-step
+            depends: "inject-faults.Succeeded || inject-faults.Failed || inject-faults.Skipped || deploy-environment.Failed || configure-environment.Failed"
+            when: "{{workflow.parameters.workflow_variant}} == setup && {{workflow.parameters.storage_enabled}} == true"
             arguments:
               parameters:
-                - name: duration
-                  value: "10m"
+                - name: direction
+                  value: upload
+
+          - name: restore-injection-records
+            template: sync-injection-records-step
+            when: "{{workflow.parameters.workflow_variant}} == teardown && {{workflow.parameters.storage_enabled}} == true"
+            arguments:
+              parameters:
+                - name: direction
+                  value: download
 
           # Everything below runs whether or not the steps above succeeded.
           - name: export-records
             template: run-itbench-step
-            depends: "teardown-pause.Succeeded || teardown-pause.Skipped || inject-faults.Failed || pre-injection-pause.Failed || deploy-environment.Failed || configure-environment.Failed"
-            when: "{{workflow.parameters.workflow_variant}} != setup"
+            depends: "(inject-faults.Succeeded || inject-faults.Skipped || inject-faults.Failed || deploy-environment.Failed || configure-environment.Failed) && (restore-injection-records.Succeeded || restore-injection-records.Failed || restore-injection-records.Skipped)"
+            when: "{{workflow.parameters.workflow_variant}} != setup && {{workflow.parameters.storage_enabled}} == true"
             arguments:
               parameters:
                 - name: args
@@ -115,7 +121,11 @@ spec:
           - name: sync-injection-records
             template: sync-injection-records-step
             depends: "remove-faults.Succeeded || remove-faults.Failed || remove-faults.Skipped"
-            when: "{{workflow.parameters.workflow_variant}} != setup"
+            when: "{{workflow.parameters.workflow_variant}} != setup && {{workflow.parameters.storage_enabled}} == true"
+            arguments:
+              parameters:
+                - name: direction
+                  value: upload
 
           - name: undeploy-environment
             template: run-itbench-step
@@ -143,7 +153,7 @@ spec:
             value: /etc/itbench/kubeconfig
           - name: PYTHONUNBUFFERED
             value: "1"
-          # The image has no `.github/`, so the CLI cannot find the repository root by crawling.
+          # The repository root of the image. The CLI would find it from its own location, so this only makes it explicit.
           - name: ITBENCH_REPOSITORY_PATH
             value: /itbench
           - name: ITBENCH_S3_BUCKET
@@ -173,9 +183,14 @@ spec:
           - name: storage-volume
             mountPath: /home/itbench/.itbench
 
-    # Copies the trial directory, without `.ansible` (passwords and command output), to
-    # `<bucket>/<directory>/<run>/<scenario>/<trial>/`, when S3 is configured.
+    # Copies the trial directory, with its `.ansible` (generated passwords and command output, which belong to this
+    # trial), between the volume and `<bucket>/<directory>/<run>/<scenario>/<trial>/`. `upload` also does nothing
+    # without S3. `download` fails without S3 and when the prefix is empty. The container does not run as root, so what
+    # it downloads belongs to the user of the `bench-runner` image.
     - name: sync-injection-records-step
+      inputs:
+        parameters:
+          - name: direction
       container:
         image: "[[ image_aws_cli.reference ]]"
         imagePullPolicy: IfNotPresent
@@ -184,18 +199,34 @@ spec:
           - -c
         args:
           - |-
+            direction="{{inputs.parameters.direction}}"
+            local="/itbench-storage/runs/$ITBENCH_RUN_ID/$ITBENCH_SCENARIO/$ITBENCH_TRIAL"
+            remote="s3://$ITBENCH_S3_BUCKET/${ITBENCH_S3_DIRECTORY:+$ITBENCH_S3_DIRECTORY/}$ITBENCH_RUN_ID/$ITBENCH_SCENARIO/$ITBENCH_TRIAL/"
             if [ -z "$ITBENCH_S3_BUCKET" ] || [ -z "$AWS_ENDPOINT_URL_S3" ]; then
+              if [ "$direction" = download ]; then
+                echo "S3 is not configured, so the trial directory cannot be restored."
+                exit 1
+              fi
               echo "S3 is not configured, the trial directory stays on the workflow volume."
               exit 0
             fi
-            trial="runs/$ITBENCH_RUN_ID/$ITBENCH_SCENARIO/$ITBENCH_TRIAL"
-            if [ ! -d "/itbench-storage/$trial" ]; then
+            if [ "$direction" = download ]; then
+              mkdir -p "$local"
+              aws s3 sync "$remote" "$local"
+              if [ -z "$(ls -A "$local")" ]; then
+                echo "Nothing was found at $remote. Run the setup variant with the same run, scenario and trials first."
+                exit 1
+              fi
+              exit 0
+            fi
+            if [ ! -d "$local" ]; then
               echo "No trial directory found."
               exit 0
             fi
-            aws s3 sync "/itbench-storage/$trial" \
-              "s3://$ITBENCH_S3_BUCKET/${ITBENCH_S3_DIRECTORY:+$ITBENCH_S3_DIRECTORY/}$ITBENCH_RUN_ID/$ITBENCH_SCENARIO/$ITBENCH_TRIAL/" \
-              --exclude ".ansible/*"
+            aws s3 sync "$local" "$remote"
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1001
         env:
           - name: HOME
             value: /tmp
@@ -230,11 +261,3 @@ spec:
         volumeMounts:
           - name: storage-volume
             mountPath: /itbench-storage
-            readOnly: true
-
-    - name: pause-step
-      inputs:
-        parameters:
-          - name: duration
-      suspend:
-        duration: "{{inputs.parameters.duration}}"

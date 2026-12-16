@@ -4,14 +4,14 @@
 # the faults role.
 #
 # The injection record of the group is written to `<trial directory>/<group>-fault/` on this machine: the faults
-# role adds an `<index>-<id>/` directory for every injection and a `summary.json`, the waiters role adds a `pre-injection/`
-# and a `post-injection/` directory, and this playbook adds `duration.json`. The roles copy their part at the end, also when
-# the group failed. `generate ground-truth` needs it.
+# role adds an `<index>-<id>/` directory for every injection and a `summary.json`, and the waiters role adds a
+# `pre-injection/` and a `post-injection/` directory, each with a `summary.json`. The roles copy their part at the end,
+# also when the group failed. `generate ground-truth` needs it.
 - name: Manage SRE and FinOps Scenario Faults
   hosts:
     - localhost
   vars:
-    _injection_record_path: "{{ [itbench_trial_directory, faults_injection_group ~ '-fault'] | ansible.builtin.path_join }}"
+    _injection_record_path: "{{ [itbench_trial_workspace_directory.records, faults_injection_group ~ '-fault'] | ansible.builtin.path_join }}"
     _injection_seed: >-
       {{
         lookup("ansible.builtin.env", "ITBENCH_FAULT_INJECTION_SEED") |
@@ -38,13 +38,6 @@
             path: "{{ _injection_record_path }}"
             state: directory
   tasks:
-    - name: Create starting timestamp
-      ansible.builtin.set_fact:
-        _start: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
-      tags:
-        - always
-      no_log: true
-
     - name: Execute fault management processing
       vars:
         _record_storage:
@@ -72,16 +65,3 @@
           vars:
             waiters_phase: post-injection
             waiters_tasks: "{{ post_injection_tasks | ansible.builtin.default([]) }}"
-
-      always:
-        - name: Write duration record
-          ansible.builtin.copy:
-            content: "{{ _content | ansible.builtin.to_nice_json }}\n"
-            dest: "{{ [_injection_record_path, 'duration.json'] | ansible.builtin.path_join }}"
-            mode: "0644"
-          tags:
-            - inject_faults
-          vars:
-            _content:
-              ended: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
-              started: "{{ _start }}"

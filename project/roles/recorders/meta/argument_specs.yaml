@@ -6,7 +6,10 @@ argument_specs:
     short_description: Record the telemetry of an ITBench run and export it to storage.
     description:
       - Install deploys the Kubernetes topology collector and the scenario topology writer, but only when a namespace is labeled `itbench.io/record=true`.
-      - Export runs the ClickHouse and Prometheus recorders and copies the records to the trial directory, and to S3 when it is configured.
+      - Install writes the start of the recording window to `recording.json` in the trial directory, and each install overwrites it.
+      - >-
+        Export runs the ClickHouse and Prometheus recorders for the window from that start until now, and copies the
+        records to the trial directory, and to S3 when it is configured. It fails when `recording.json` is missing.
       - >-
         The injection records are not exported by this role. `itbench inject faults` writes them to
         `<trial directory>/<group>-fault/` on the machine that runs it.
@@ -23,11 +26,6 @@ argument_specs:
             type: str
         required: true
         type: dict
-      recorders_benchmark_duration_minutes:
-        default: 15
-        description: Length, in minutes, of the window that ends now and that the recorders export.
-        required: false
-        type: int
       storage_s3_bucket:
         description: >-
           S3 bucket that receives the exported records. Written by `itbench generate variables s3`.

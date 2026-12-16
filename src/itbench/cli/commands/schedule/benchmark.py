@@ -3,13 +3,22 @@
 import uuid
 
 import click
+import yaml
 
 from itbench.ansible import runner
 from itbench.cli.options import ScenarioParamType, UUIDParamType, kubeconfig_option, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import console
+from itbench.cli.render import console, err_console
+from itbench.repository import repository
 
 WORKFLOW_VARIANTS = ("full", "setup", "teardown")
+
+
+def _storage_configured() -> bool:
+    """Whether the S3 variables of the inventory name a bucket and an endpoint, which the benchmark needs to save data."""
+    path = repository.group_vars_file("storage", "s3")
+    variables = (yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None) or {}
+    return bool(variables.get("storage_s3_bucket") and variables.get("storage_s3_endpoint"))
 
 
 @click.command(name="benchmark", help="Schedule trials of a scenario on the orchestrator.")
@@ -26,7 +35,10 @@ WORKFLOW_VARIANTS = ("full", "setup", "teardown")
     type=click.Choice(WORKFLOW_VARIANTS),
     default=WORKFLOW_VARIANTS[0],
     show_default=True,
-    help="Which stages of the benchmark to run.",
+    help=(
+        "Which stages of the benchmark to run. `setup` and `teardown` hand the trial directory over through S3, so "
+        "schedule `teardown` with the same --run, --scenario and --trials as `setup`."
+    ),
 )
 @click.option(
     "--run",
@@ -63,6 +75,9 @@ def schedule_benchmark(
     All trials of one run share a run ID and a fault injection seed, so their random choices match. Each
     call generates a new run ID unless `--run` is given, and a new seed unless `--seed` is given.
 
+    Without S3 storage (`itbench generate variables s3`, then `itbench configure orchestrator`) the benchmark
+    runs, but the trial directory and the exported records are not saved, as in the leaderboard.
+
     Examples:
 
     \b
@@ -70,6 +85,12 @@ def schedule_benchmark(
         itbench schedule benchmark --scenario 5 --trials 3 --kubeconfig ~/.kube/config
         itbench schedule benchmark --scenario 5 --seed 1234 --kubeconfig ~/.kube/config
     """
+    if not _storage_configured():
+        err_console.print(
+            "[yellow]No S3 bucket and endpoint are configured, so the benchmark will not save any data: "
+            "nothing is synced, restored or exported.[/yellow]"
+        )
+
     extra_vars: dict[str, str | int] = {
         "argo_run_id": str(run_id or uuid.uuid4()),
         "argo_benchmark_scenario": str(scenario),

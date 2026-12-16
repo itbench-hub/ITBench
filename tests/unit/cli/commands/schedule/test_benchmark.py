@@ -15,13 +15,18 @@ from itbench.repository import ITBenchRepository
 from itbench.run import ITBenchRun
 from itbench.workspace import workspace
 
+S3 = "---\nstorage_s3_bucket: bucket\nstorage_s3_endpoint: https://s3.example.com\nstorage_s3_directory: runs\n"
+
 
 @pytest.fixture(autouse=True)
 def _known_scenarios(tmp_path: Path):
     repo = ITBenchRepository(tmp_path)
     (repo.scenarios / "1").mkdir(parents=True)
     (repo.scenarios / "5").mkdir(parents=True)
-    with patch("itbench.cli.options.repository", repo):
+    with (
+        patch("itbench.cli.options.repository", repo),
+        patch("itbench.cli.commands.schedule.benchmark.repository", repo),
+    ):
         yield repo
 
 
@@ -100,6 +105,41 @@ def test_schedule_benchmark_passes_seed_when_given() -> None:
 
     assert result.exit_code == 0
     assert mock_run.call_args.args[0].extra_vars["argo_benchmark_fault_injection_seed"] == 1234
+
+
+def test_schedule_benchmark_warns_without_storage(_known_scenarios: ITBenchRepository) -> None:
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
+        result = CliRunner().invoke(schedule_benchmark, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 0
+    assert "will not save any data" in " ".join(result.stderr.split())
+    mock_run.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["---\nstorage_s3_bucket: bucket\n", "---\nstorage_s3_endpoint: https://s3.example.com\n", "---\n# commented\n"],
+)
+def test_schedule_benchmark_warns_when_the_bucket_or_the_endpoint_is_missing(
+    _known_scenarios: ITBenchRepository, content: str
+) -> None:
+    _known_scenarios.write_group_vars("storage", "s3", content)
+
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True):
+        result = CliRunner().invoke(schedule_benchmark, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 0
+    assert "will not save any data" in " ".join(result.stderr.split())
+
+
+def test_schedule_benchmark_does_not_warn_with_storage(_known_scenarios: ITBenchRepository) -> None:
+    _known_scenarios.write_group_vars("storage", "s3", S3)
+
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True):
+        result = CliRunner().invoke(schedule_benchmark, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 0
+    assert "will not save any data" not in " ".join(result.stderr.split())
 
 
 def test_schedule_benchmark_rejects_non_integer_seed() -> None:

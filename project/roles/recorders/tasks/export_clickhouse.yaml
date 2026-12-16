@@ -41,21 +41,12 @@
                         fqdn_itbench_clickhouse_database_observability.tcp |
                         ansible.builtin.urlsplit("netloc")
                       }}
-                  - name: NAMESPACES
-                    value: >-
-                      {{
-                        recorders_recordable_namespaces.resources |
-                        map(attribute='metadata.name') |
-                        ansible.builtin.join(',')
-                      }}
                   - name: OUTPUT_DIR
                     value: /records
                   - name: RECORDING_START_TIMESTAMP
                     value: "{{ recorders_recording_start }}"
                   - name: RECORDING_END_TIMESTAMP
-                    value: "{{ recorders_recording_end }}"
-                  - name: RECORDING_INTERVAL_SECONDS
-                    value: "300"
+                    value: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
                 envFrom:
                   - secretRef:
                       name: "{{ 'clickhouse-user-' ~ itbench_clickhouse_databases.observability.users.recorder.name }}"
