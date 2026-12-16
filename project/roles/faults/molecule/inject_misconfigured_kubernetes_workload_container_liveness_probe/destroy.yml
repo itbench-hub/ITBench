@@ -1,0 +1,19 @@
+---
+- name: Destroy Kubernetes objects
+  hosts:
+    - localhost
+  tasks:
+    - name: Delete namespace
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: misconfigured-k8s-container-liveness-probe-test
+        state: absent
+        wait: true
+
+    - name: Delete injection record
+      ansible.builtin.file:
+        path: /tmp/molecule-inject-misconfigured-kubernetes-workload-container-liveness-probe
+        state: absent
