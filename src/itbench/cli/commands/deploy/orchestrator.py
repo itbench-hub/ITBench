@@ -20,7 +20,7 @@ def deploy_orchestrator(kubeconfig: str, verbose: bool) -> None:
         itbench deploy orchestrator --kubeconfig ~/.kube/config
         itbench deploy orchestrator -v --kubeconfig ~/.kube/config
     """
-    invocation = runner.invocation("manage_orchestrator.yaml", tags=["install"], kubeconfig=kubeconfig)
+    invocation = runner.orchestrator_invocation("manage_orchestrator.yaml", tags=["install"], kubeconfig=kubeconfig)
     run_step(invocation, status="Deploying orchestrator…", failure="Orchestrator deploy", verbose=verbose)
 
     console.print("[green]Orchestrator deployed successfully.[/green]")

@@ -18,6 +18,8 @@ from itbench.ansible import (
     AnsiblePlaybookError,
     AnsibleRunner,
     AnsibleRunnerInvocation,
+    AnsibleRunnerOrchestratorInvocation,
+    AnsibleRunnerTrialInvocation,
     AnsibleVault,
     AnsibleVaultError,
     VaultEncryptedUnicode,
@@ -25,7 +27,7 @@ from itbench.ansible import (
 from itbench.ansible import runner as default_runner
 from itbench.ansible import vault as default_vault
 from itbench.repository import ITBenchRepository, repository
-from itbench.run import DEFAULT_RUN_ID, ITBenchRun
+from itbench.run import ITBenchRun
 from itbench.workspace import ITBenchWorkspace, workspace
 
 
@@ -57,6 +59,7 @@ def test_the_default_runner_uses_the_repository_and_the_workspace() -> None:
     assert default_runner.config == repository.ansible_config
     trial = ITBenchRun().trial()
     assert default_runner.trial_workspace(trial).directory == workspace.runs.trial(trial).directory
+    assert default_runner.orchestrator_workspace().directory == workspace.orchestrator.directory
 
 
 def test_the_runner_takes_the_project_the_inventory_and_the_config_from_the_repository(
@@ -73,34 +76,57 @@ def test_the_runner_takes_the_trial_directory_from_the_workspace(runner: Ansible
     assert runner.trial_workspace(trial).directory == tmp_path / "workspace" / "runs" / str(trial.run.id) / "5" / "2"
 
 
-def test_building_an_invocation_touches_nothing(runner: AnsibleRunner, tmp_path: Path) -> None:
-    invocation = runner.invocation("my.yaml", extra_vars={"k": "v"}, tags=["t"], kubeconfig="/kube.conf")
+def test_the_runner_takes_the_orchestrator_directory_from_the_workspace(runner: AnsibleRunner, tmp_path: Path) -> None:
+    assert runner.orchestrator_workspace().directory == tmp_path / "workspace" / "orchestrator"
 
-    assert invocation.directory.name == invocation.id
+
+def test_building_an_invocation_touches_nothing(runner: AnsibleRunner, tmp_path: Path) -> None:
+    trial = ITBenchRun().trial()
+
+    orchestrator = runner.orchestrator_invocation("my.yaml", extra_vars={"k": "v"}, tags=["t"], kubeconfig="/kube.conf")
+    environment = runner.trial_invocation("my.yaml", trial, extra_vars={"k": "v"}, tags=["t"], kubeconfig="/kube.conf")
+
+    assert orchestrator.directory.name == orchestrator.id
+    assert environment.directory.name == environment.id
     assert not (tmp_path / "workspace").exists()
     assert not (tmp_path / "repository").exists()
-
-
-def test_an_invocation_defaults_to_the_default_trial(runner: AnsibleRunner) -> None:
-    invocation = runner.invocation("my.yaml")
-
-    assert invocation.trial == ITBenchRun().trial()
-    assert invocation.directory == runner.trial_workspace(invocation.trial).invocation_directory(invocation.id)
-    assert invocation.directory.parts[-6:-3] == (str(DEFAULT_RUN_ID), "0", "1")
 
 
 def test_an_invocation_belongs_to_the_given_trial(runner: AnsibleRunner) -> None:
     trial = ITBenchRun(uuid.uuid4(), 5).trial(3)
 
-    invocation = runner.invocation("my.yaml", trial)
+    invocation = runner.trial_invocation("my.yaml", trial)
 
+    assert isinstance(invocation, AnsibleRunnerTrialInvocation)
     assert invocation.trial is trial
+    assert invocation.workspace.directory == runner.trial_workspace(trial).directory
     assert invocation.directory == runner.trial_workspace(trial).invocations_directory / invocation.id
 
 
+def test_a_trial_invocation_requires_a_trial(runner: AnsibleRunner) -> None:
+    with pytest.raises(TypeError):
+        runner.trial_invocation("my.yaml")  # type: ignore[call-arg]
+
+
+def test_an_orchestrator_invocation_belongs_to_the_orchestrator_and_has_no_trial(
+    runner: AnsibleRunner, tmp_path: Path
+) -> None:
+    invocation = runner.orchestrator_invocation("my.yaml")
+
+    assert isinstance(invocation, AnsibleRunnerOrchestratorInvocation)
+    assert not hasattr(invocation, "trial")
+    assert invocation.workspace.directory == runner.orchestrator_workspace().directory
+    assert invocation.directory == tmp_path / "workspace" / "orchestrator" / ".ansible" / "invocations" / invocation.id
+
+
+def test_the_base_invocation_cannot_be_built(runner: AnsibleRunner) -> None:
+    with pytest.raises(TypeError, match="abstract"):
+        AnsibleRunnerInvocation(runner=runner, playbook="my.yaml")  # type: ignore[abstract]
+
+
 def test_every_invocation_has_its_own_id(runner: AnsibleRunner) -> None:
-    first = runner.invocation("my.yaml")
-    second = runner.invocation("my.yaml")
+    first = runner.orchestrator_invocation("my.yaml")
+    second = runner.orchestrator_invocation("my.yaml")
 
     assert first.id != second.id
     assert first.directory != second.directory
@@ -108,44 +134,47 @@ def test_every_invocation_has_its_own_id(runner: AnsibleRunner) -> None:
 
 
 def test_an_invocation_records_its_extra_vars_next_to_its_output(runner: AnsibleRunner) -> None:
-    invocation = runner.invocation("my.yaml")
+    invocation = runner.orchestrator_invocation("my.yaml")
 
     assert invocation.extra_vars_file == invocation.directory / "extra_vars.json"
 
 
 def test_an_invocation_is_immutable(runner: AnsibleRunner) -> None:
-    invocation = runner.invocation("my.yaml", tags=["a", "b"])
+    invocation = runner.orchestrator_invocation("my.yaml", tags=["a", "b"])
 
     assert invocation.tags == ("a", "b")
     with pytest.raises(AttributeError):
         invocation.playbook = "other.yaml"  # type: ignore[misc]
 
 
-def test_the_variables_hold_the_interpreter_the_trial_and_the_directories_of_the_trial(
-    runner: AnsibleRunner,
-) -> None:
+def test_the_variables_of_an_orchestrator_invocation_hold_the_interpreter_only(runner: AnsibleRunner) -> None:
+    variables = runner.orchestrator_invocation("my.yaml", extra_vars={"k": "v"}).variables()
+
+    assert variables == {"ansible_python_interpreter": sys.executable, "k": "v"}
+
+
+def test_the_variables_hold_the_interpreter_and_the_directories_of_the_trial(runner: AnsibleRunner) -> None:
     trial = ITBenchRun(uuid.uuid4(), 5).trial(2)
     trial_workspace = runner.trial_workspace(trial)
 
-    variables = runner.invocation("my.yaml", trial).variables()
+    variables = runner.trial_invocation("my.yaml", trial).variables()
 
     assert variables == {
         "ansible_python_interpreter": sys.executable,
-        **trial.variables(),
         "itbench_trial_workspace_directory": {
-            "records": str(trial_workspace.directory),
+            "artifacts": str(trial_workspace.artifacts_directory),
             "passwords": str(trial_workspace.passwords_directory),
+            "records": str(trial_workspace.directory),
         },
     }
-    assert variables["trial_number"] == 2
-    assert variables["trial_run_id"] == str(trial.run.id)
-    assert variables["trial_scenario"] == "5"
 
 
-def test_extra_vars_override_the_variables_of_the_trial(runner: AnsibleRunner) -> None:
-    variables = runner.invocation("my.yaml", extra_vars={"trial_number": 9, "k": "v"}).variables()
+def test_extra_vars_override_the_variables(runner: AnsibleRunner) -> None:
+    extra_vars = {"ansible_python_interpreter": "/other/python", "k": "v"}
 
-    assert variables["trial_number"] == 9
+    variables = runner.orchestrator_invocation("my.yaml", extra_vars=extra_vars).variables()
+
+    assert variables["ansible_python_interpreter"] == "/other/python"
     assert variables["k"] == "v"
 
 
@@ -154,7 +183,7 @@ def test_the_environment_sets_the_ansible_config_of_the_repository(
 ) -> None:
     monkeypatch.delenv("ANSIBLE_CONFIG", raising=False)
 
-    assert runner.invocation("my.yaml").environment()["ANSIBLE_CONFIG"] == str(runner.config)
+    assert runner.orchestrator_invocation("my.yaml").environment()["ANSIBLE_CONFIG"] == str(runner.config)
 
 
 def test_the_environment_keeps_an_ansible_config_that_is_already_set(
@@ -162,18 +191,22 @@ def test_the_environment_keeps_an_ansible_config_that_is_already_set(
 ) -> None:
     monkeypatch.setenv("ANSIBLE_CONFIG", "/elsewhere/ansible.cfg")
 
-    assert runner.invocation("my.yaml").environment()["ANSIBLE_CONFIG"] == "/elsewhere/ansible.cfg"
+    assert runner.orchestrator_invocation("my.yaml").environment()["ANSIBLE_CONFIG"] == "/elsewhere/ansible.cfg"
 
 
 def test_the_environment_passes_the_kubeconfig(runner: AnsibleRunner, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("K8S_AUTH_KUBECONFIG", raising=False)
 
-    assert runner.invocation("my.yaml", kubeconfig="/kube.conf").environment()["K8S_AUTH_KUBECONFIG"] == "/kube.conf"
-    assert "K8S_AUTH_KUBECONFIG" not in runner.invocation("my.yaml").environment()
+    with_kubeconfig = runner.orchestrator_invocation("my.yaml", kubeconfig="/kube.conf")
+
+    assert with_kubeconfig.environment()["K8S_AUTH_KUBECONFIG"] == "/kube.conf"
+    assert "K8S_AUTH_KUBECONFIG" not in runner.orchestrator_invocation("my.yaml").environment()
 
 
 def test_run_calls_ansible_runner_with_the_project_the_inventory_and_the_playbook(runner: AnsibleRunner) -> None:
-    invocation = runner.invocation("my.yaml", extra_vars={"k": "v"}, tags=["t1", "t2"], kubeconfig="/kube.conf")
+    invocation = runner.orchestrator_invocation(
+        "my.yaml", extra_vars={"k": "v"}, tags=["t1", "t2"], kubeconfig="/kube.conf"
+    )
 
     with patch("ansible_runner.run", return_value=_result()) as mock_run:
         invocation.run()
@@ -189,7 +222,7 @@ def test_run_calls_ansible_runner_with_the_project_the_inventory_and_the_playboo
 
 
 def test_run_keeps_the_runner_state_out_of_the_ansible_project(runner: AnsibleRunner) -> None:
-    invocation = runner.invocation("my.yaml")
+    invocation = runner.orchestrator_invocation("my.yaml")
 
     with patch("ansible_runner.run", return_value=_result()) as mock_run:
         invocation.run()
@@ -202,21 +235,22 @@ def test_run_keeps_the_runner_state_out_of_the_ansible_project(runner: AnsibleRu
 
 def test_run_without_tags_passes_no_cmdline(runner: AnsibleRunner) -> None:
     with patch("ansible_runner.run", return_value=_result()) as mock_run:
-        runner.invocation("my.yaml").run()
+        runner.orchestrator_invocation("my.yaml").run()
 
     assert mock_run.call_args.kwargs["cmdline"] is None
 
 
 def test_run_streams_the_output_when_verbose(runner: AnsibleRunner) -> None:
     with patch("ansible_runner.run", return_value=_result()) as mock_run:
-        runner.invocation("my.yaml").run(verbose=True)
+        runner.orchestrator_invocation("my.yaml").run(verbose=True)
 
     assert mock_run.call_args.kwargs["quiet"] is False
 
 
 def test_run_creates_the_trial_directories_and_records_the_extra_vars(runner: AnsibleRunner) -> None:
     trial = ITBenchRun(uuid.uuid4(), 5).trial(2)
-    invocation = runner.invocation("my.yaml", trial, extra_vars={"cluster": {"kubeconfig": "/kube.conf"}, "n": 5})
+    extra_vars = {"cluster": {"kubeconfig": "/kube.conf"}, "n": 5}
+    invocation = runner.trial_invocation("my.yaml", trial, extra_vars=extra_vars)
 
     with patch("ansible_runner.run", return_value=_result()):
         invocation.run()
@@ -231,8 +265,21 @@ def test_run_creates_the_trial_directories_and_records_the_extra_vars(runner: An
     }
 
 
+def test_run_creates_only_the_invocations_directory_of_the_orchestrator(runner: AnsibleRunner, tmp_path: Path) -> None:
+    invocation = runner.orchestrator_invocation("my.yaml")
+
+    with patch("ansible_runner.run", return_value=_result()):
+        invocation.run()
+
+    orchestrator = tmp_path / "workspace" / "orchestrator"
+    assert invocation.directory.is_dir()
+    assert [path.name for path in orchestrator.iterdir()] == [".ansible"]
+    assert [path.name for path in (orchestrator / ".ansible").iterdir()] == ["invocations"]
+    assert not (tmp_path / "workspace" / "runs").exists()
+
+
 def test_run_records_empty_extra_vars(runner: AnsibleRunner) -> None:
-    invocation = runner.invocation("my.yaml")
+    invocation = runner.orchestrator_invocation("my.yaml")
 
     with patch("ansible_runner.run", return_value=_result()):
         invocation.run()
@@ -244,16 +291,16 @@ def test_run_returns_the_result_on_success(runner: AnsibleRunner) -> None:
     result = _result()
 
     with patch("ansible_runner.run", return_value=result):
-        assert runner.invocation("my.yaml").run() is result
+        assert runner.orchestrator_invocation("my.yaml").run() is result
 
 
 def test_run_raises_on_a_non_zero_return_code(runner: AnsibleRunner) -> None:
     with patch("ansible_runner.run", return_value=_result(rc=2)), pytest.raises(RuntimeError, match=r"my\.yaml"):
-        runner.invocation("my.yaml").run()
+        runner.orchestrator_invocation("my.yaml").run()
 
 
 def test_the_playbook_error_carries_the_captured_output(runner: AnsibleRunner) -> None:
-    invocation = runner.invocation("my.yaml")
+    invocation = runner.orchestrator_invocation("my.yaml")
     result = _result(rc=2, output="TASK [boom] failed")
 
     with patch("ansible_runner.run", return_value=result), pytest.raises(AnsiblePlaybookError) as excinfo:
@@ -270,7 +317,7 @@ def test_the_playbook_error_has_no_output_when_it_was_streamed(runner: AnsibleRu
     result = _result(rc=2, output="already streamed")
 
     with patch("ansible_runner.run", return_value=result), pytest.raises(AnsiblePlaybookError) as excinfo:
-        runner.invocation("my.yaml").run(verbose=True)
+        runner.orchestrator_invocation("my.yaml").run(verbose=True)
 
     assert excinfo.value.output == ""
 
@@ -280,7 +327,7 @@ def test_the_playbook_error_has_no_output_when_the_stdout_is_missing(runner: Ans
     type(result).stdout = PropertyMock(side_effect=AnsibleRunnerException("stdout missing"))
 
     with patch("ansible_runner.run", return_value=result), pytest.raises(AnsiblePlaybookError) as excinfo:
-        runner.invocation("my.yaml").run()
+        runner.orchestrator_invocation("my.yaml").run()
 
     assert excinfo.value.output == ""
 
@@ -288,7 +335,7 @@ def test_the_playbook_error_has_no_output_when_the_stdout_is_missing(runner: Ans
 def test_an_invocation_can_be_built_from_the_dataclass_directly(runner: AnsibleRunner) -> None:
     trial = ITBenchRun().trial()
 
-    invocation = AnsibleRunnerInvocation(runner=runner, playbook="my.yaml", trial=trial)
+    invocation = AnsibleRunnerTrialInvocation(runner=runner, playbook="my.yaml", trial=trial)
 
     assert invocation.extra_vars == {}
     assert invocation.tags == ()

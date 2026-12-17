@@ -5,7 +5,10 @@ argument_specs:
       - Gerard Vanloo
     short_description: Install or uninstall what an AI agent is given to work on an ITBench environment.
     description:
-      - Installs the MCP Gateway, the agent RBAC, admission policies, network policies and the `itbench-agent-bundle` Secret.
+      - Installs the MCP Gateway, the agent RBAC, admission policies and network policies.
+      - >-
+        Generates what an agent runner is given, with the `generate` tag: the MCP endpoints and a new token for each
+        agent ServiceAccount, written to the artifacts directory of the trial.
       - >-
         Run after the `tools` and `applications` roles, because the RBAC, network policies and image allowlist
         are built from the application namespaces that exist at that moment.
@@ -22,11 +25,21 @@ argument_specs:
             type: str
         required: true
         type: dict
+      agents_diagnosis_duration:
+        default: 15
+        description: Lifetime in minutes of the token generated for the `agent-diagnosis` ServiceAccount. At least 10.
+        required: false
+        type: int
       agents_diagnosis_enabled:
         default: true
         description: Create the read-only `agent-diagnosis` ServiceAccount and its RBAC.
         required: false
         type: bool
+      agents_remediation_duration:
+        default: 10
+        description: Lifetime in minutes of the token generated for the `agent-remediation` ServiceAccount. At least 10.
+        required: false
+        type: int
       agents_remediation_enabled:
         default: false
         description: Create the `agent-remediation` ServiceAccount, its RBAC, and the admission and network policies that contain it.

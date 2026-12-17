@@ -50,7 +50,7 @@ def undeploy_environment(trial: ITBenchTrial, kubeconfig: str, only: str | None,
         return
 
     for variable, status in _STEPS if tools_enabled else _STEPS[:1]:
-        invocation = runner.invocation(
+        invocation = runner.trial_invocation(
             "manage_environment.yaml", trial, extra_vars={variable: True}, tags=["uninstall"], kubeconfig=kubeconfig
         )
         run_step(invocation, status=status, failure="Environment undeploy", verbose=verbose)

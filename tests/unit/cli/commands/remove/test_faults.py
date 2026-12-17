@@ -10,6 +10,7 @@ from click.testing import CliRunner
 from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
 from itbench.cli.commands.remove.faults import remove_faults
 from itbench.run import ITBenchRun
+from itbench.workspace import workspace
 
 
 def test_remove_faults_success() -> None:
@@ -39,9 +40,8 @@ def test_remove_faults_works_on_the_given_trial() -> None:
 
     assert result.exit_code == 0
     kwargs = mock_run.call_args.kwargs
-    assert kwargs["extravars"]["trial_run_id"] == str(trial.run.id)
-    assert kwargs["extravars"]["trial_scenario"] == "63"
-    assert kwargs["extravars"]["trial_number"] == 2
+    trial_directory = kwargs["extravars"]["itbench_trial_workspace_directory"]["records"]
+    assert trial_directory == str(workspace.runs.trial(trial).directory)
     assert (Path(kwargs["artifact_dir"]) / "extra_vars.json").is_file()
 
 

@@ -1,129 +1,105 @@
 """Tests for the generate bundle CLI command."""
 
 import json
-import stat
 
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
+import yaml
 
 from click.testing import CliRunner
-from kubernetes.client.exceptions import ApiException
 
+from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
 from itbench.cli.commands.generate.bundle import generate_bundle_command
-from itbench.utils.cluster import AgentEndpoints, ClusterAccessBundle
+from itbench.run import ITBenchRun, ITBenchTrial
+from itbench.workspace import workspace
 
-DIAGNOSIS = {"kind": "Config", "users": [{"name": "d", "user": {"token": "diagnosis-token"}}]}
-REMEDIATION = {"kind": "Config", "users": [{"name": "r", "user": {"token": "remediation-token"}}]}
-ENDPOINTS = AgentEndpoints(
-    mcp_servers={"jaeger": "https://10.0.0.1:8443/mcp/jaeger", "opencost": None, "prometheus": None},
-    ca_certificate="-----BEGIN CERTIFICATE-----",
-    token="mcp-token",
-)
-EXPECTED_HEADERS = {"Authorization": "Bearer mcp-token"}
-
-
-def _access(kubeconfig: dict) -> ClusterAccessBundle:
-    return ClusterAccessBundle(kubeconfig=kubeconfig, expires=None, namespaces=["otel-demo"])  # type: ignore[arg-type]
-
-
-@pytest.fixture
-def mock_endpoints():
-    with patch(
-        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.read_agent_endpoints", return_value=ENDPOINTS
-    ) as mock:
-        yield mock
-
-
-@pytest.fixture
-def mock_access():
-    kubeconfigs = {"diagnosis": DIAGNOSIS, "remediation": REMEDIATION}
-
-    def create(mission: str, minutes: int) -> ClusterAccessBundle:
-        return _access(kubeconfigs[mission])
-
-    with patch(
-        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.create_agent_access", side_effect=create
-    ) as mock:
-        yield mock
-
-
-def test_prints_the_bundle_on_stdout(mock_endpoints, mock_access) -> None:
-    result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", "/kube.conf"])
-
-    assert result.exit_code == 0
-    assert json.loads(result.stdout) == {
-        "mcp_servers": ENDPOINTS.mcp_servers,
-        "headers": EXPECTED_HEADERS,
-        "ca_certificate": ENDPOINTS.ca_certificate,
-        "kubeconfigs": {"diagnosis": DIAGNOSIS, "remediation": REMEDIATION},
+SERVERS = ("jaeger", "opencost", "prometheus")
+MCP = {
+    "mcp": {
+        "certificateAuthority": {"certificate": "-----BEGIN CERTIFICATE-----"},
+        "servers": {name: {"enabled": False, "endpoint": f"https://10.0.0.1:8443/mcp/{name}"} for name in SERVERS},
     }
-    mock_endpoints.assert_called_once_with()
-    assert [call.kwargs["mission"] for call in mock_access.call_args_list] == ["diagnosis", "remediation"]
-    assert all(call.kwargs["minutes"] == 15 for call in mock_access.call_args_list)
+}
 
 
-def test_agent_that_was_not_deployed_is_null(mock_endpoints) -> None:
-    def create(mission: str, minutes: int) -> ClusterAccessBundle:
-        if mission == "remediation":
-            raise RuntimeError("Expected exactly one ServiceAccount, found 0.")
-        return _access(DIAGNOSIS)
-
-    with patch(
-        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.create_agent_access", side_effect=create
-    ):
-        result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", "/kube.conf"])
-
-    assert result.exit_code == 0
-    assert json.loads(result.stdout)["kubeconfigs"] == {"diagnosis": DIAGNOSIS, "remediation": None}
-    assert "No remediation agent" in result.stderr
-
-
-def test_writes_a_private_file_into_the_output_directory(mock_endpoints, mock_access, tmp_path: Path) -> None:
-    output = tmp_path / "out" / "agent"
-
-    result = CliRunner().invoke(generate_bundle_command, ["--output", str(output), "--kubeconfig", "/kube.conf"])
-
-    written = output / "bundle.json"
-    assert result.exit_code == 0
-    assert "mcp-token" not in result.output
-    assert json.loads(written.read_text(encoding="utf-8"))["headers"] == EXPECTED_HEADERS
-    assert stat.S_IMODE(written.stat().st_mode) == 0o600
+def _kubeconfig(tmp_path: Path) -> Path:
+    path = tmp_path / "kubeconfig"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "current-context": "c",
+                "clusters": [{"name": "k", "cluster": {"server": "https://127.0.0.1:6443"}}],
+                "contexts": [{"name": "c", "context": {"cluster": "k", "user": "u"}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
 
 
-def test_duration_option_sets_the_token_lifetime(mock_endpoints, mock_access) -> None:
-    CliRunner().invoke(generate_bundle_command, ["--duration", "45", "--kubeconfig", "/kube.conf"])
-
-    assert all(call.kwargs["minutes"] == 45 for call in mock_access.call_args_list)
-
-
-@pytest.mark.parametrize("duration", ["0", "14", "61"])
-def test_rejects_durations_outside_the_supported_range(mock_endpoints, mock_access, duration: str) -> None:
-    result = CliRunner().invoke(generate_bundle_command, ["--duration", duration, "--kubeconfig", "/kube.conf"])
-
-    assert result.exit_code == 2
-    mock_endpoints.assert_not_called()
+def _write_artifacts(trial: ITBenchTrial, token: str | None) -> Path:
+    artifacts = workspace.runs.trial(trial).artifacts_directory
+    artifacts.mkdir(parents=True, exist_ok=True)
+    (artifacts / "mcp.json").write_text(json.dumps(MCP), encoding="utf-8")
+    if token is not None:
+        (artifacts / "agent-diagnosis-token").write_text(token, encoding="utf-8")
+    return artifacts
 
 
-def test_reports_a_missing_bundle_secret(mock_access) -> None:
-    with patch(
-        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.read_agent_endpoints",
-        side_effect=RuntimeError("Secret 'itbench-mcp-servers/itbench-agent-bundle' not found."),
-    ):
-        result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", "/kube.conf"])
+def test_generate_bundle_runs_the_generate_tasks_and_writes_the_bundle(tmp_path: Path) -> None:
+    trial = ITBenchRun().trial()
+    artifacts = _write_artifacts(trial, "diagnosis-token")
+
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
+        result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", str(_kubeconfig(tmp_path)), "-v"])
+
+    assert result.exit_code == 0, result.output
+    invocation = mock_run.call_args.args[0]
+    assert invocation.playbook == "manage_environment.yaml"
+    assert invocation.tags == ("generate",)
+    assert invocation.extra_vars == {
+        "environment_tool_management_enabled": False,
+        "environment_application_management_enabled": False,
+        "environment_agent_management_enabled": True,
+        "environment_recorder_management_enabled": False,
+    }
+    assert invocation.trial == trial
+    assert mock_run.call_args.kwargs["verbose"] is True
+    document = json.loads((artifacts / "bundle.json").read_text(encoding="utf-8"))
+    assert document["kubeconfigs"]["diagnosis"]["users"][0]["user"] == {"token": "diagnosis-token"}
+    assert document["kubeconfigs"]["remediation"] is None
+    assert "diagnosis-token" not in result.output
+    assert "bundle.json" in result.output
+
+
+def test_generate_bundle_uses_the_given_trial(tmp_path: Path) -> None:
+    trial = ITBenchRun(scenario=63).trial(2)
+    _write_artifacts(trial, None)
+
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
+        result = CliRunner().invoke(
+            generate_bundle_command,
+            ["--scenario", "63", "--trial", "2", "--kubeconfig", str(_kubeconfig(tmp_path))],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert mock_run.call_args.args[0].trial == trial
+
+
+def test_generate_bundle_reports_a_missing_deployment(tmp_path: Path) -> None:
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True):
+        result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", str(_kubeconfig(tmp_path))])
 
     assert result.exit_code == 1
-    assert "not found" in " ".join(result.output.split())
-    mock_access.assert_not_called()
+    assert "deploy environment" in " ".join(result.output.split())
 
 
-def test_reports_api_errors(mock_endpoints) -> None:
-    with patch(
-        "itbench.cli.commands.generate.bundle.ITBenchEnvironmentCluster.create_agent_access",
-        side_effect=ApiException(status=403, reason="Forbidden"),
-    ):
-        result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", "/kube.conf"])
+def test_generate_bundle_playbook_failure(tmp_path: Path) -> None:
+    error = AnsiblePlaybookError("manage_environment.yaml", 2, tmp_path)
+
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
+        result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", str(_kubeconfig(tmp_path))])
 
     assert result.exit_code == 1
-    assert "Forbidden" in result.output
+    assert "Bundle generation failed" in result.output

@@ -52,18 +52,8 @@ spec:
     - name: scenario-execution
       dag:
         tasks:
-          # Taints and labels the sandbox worker nodes of the environment cluster. Safe to repeat on every run.
-          - name: configure-environment
-            template: run-itbench-step
-            when: "{{workflow.parameters.workflow_variant}} != teardown"
-            arguments:
-              parameters:
-                - name: args
-                  value: configure environment
-
           - name: deploy-environment
             template: run-itbench-step
-            depends: "configure-environment.Succeeded || configure-environment.Skipped"
             when: "{{workflow.parameters.workflow_variant}} != teardown"
             arguments:
               parameters:
@@ -83,7 +73,7 @@ spec:
           # Workflow through S3. It runs whether or not the steps above succeeded.
           - name: sync-after-setup
             template: sync-injection-records-step
-            depends: "inject-faults.Succeeded || inject-faults.Failed || inject-faults.Skipped || deploy-environment.Failed || configure-environment.Failed"
+            depends: "inject-faults.Succeeded || inject-faults.Failed || inject-faults.Skipped || deploy-environment.Failed"
             when: "{{workflow.parameters.workflow_variant}} == setup && {{workflow.parameters.storage_enabled}} == true"
             arguments:
               parameters:
@@ -101,7 +91,7 @@ spec:
           # Everything below runs whether or not the steps above succeeded.
           - name: export-records
             template: run-itbench-step
-            depends: "(inject-faults.Succeeded || inject-faults.Skipped || inject-faults.Failed || deploy-environment.Failed || configure-environment.Failed) && (restore-injection-records.Succeeded || restore-injection-records.Failed || restore-injection-records.Skipped)"
+            depends: "(inject-faults.Succeeded || inject-faults.Skipped || inject-faults.Failed || deploy-environment.Failed) && (restore-injection-records.Succeeded || restore-injection-records.Failed || restore-injection-records.Skipped)"
             when: "{{workflow.parameters.workflow_variant}} != setup && {{workflow.parameters.storage_enabled}} == true"
             arguments:
               parameters:
@@ -183,10 +173,10 @@ spec:
           - name: storage-volume
             mountPath: /home/itbench/.itbench
 
-    # Copies the trial directory, with its `.ansible` (generated passwords and command output, which belong to this
-    # trial), between the volume and `<bucket>/<directory>/<run>/<scenario>/<trial>/`. `upload` also does nothing
-    # without S3. `download` fails without S3 and when the prefix is empty. The container does not run as root, so what
-    # it downloads belongs to the user of the `bench-runner` image.
+    # Copies the trial directory, without its `.ansible` (generated passwords and command output, which are never kept),
+    # between the volume and `<bucket>/<directory>/<run>/<scenario>/<trial>/`. `upload` also does nothing without S3.
+    # `download` fails without S3 and when the prefix is empty. The container does not run as root, so what it
+    # downloads belongs to the user of the `bench-runner` image.
     - name: sync-injection-records-step
       inputs:
         parameters:
@@ -212,7 +202,7 @@ spec:
             fi
             if [ "$direction" = download ]; then
               mkdir -p "$local"
-              aws s3 sync "$remote" "$local"
+              aws s3 sync "$remote" "$local" --exclude ".ansible/*"
               if [ -z "$(ls -A "$local")" ]; then
                 echo "Nothing was found at $remote. Run the setup variant with the same run, scenario and trials first."
                 exit 1
@@ -223,7 +213,7 @@ spec:
               echo "No trial directory found."
               exit 0
             fi
-            aws s3 sync "$local" "$remote"
+            aws s3 sync "$local" "$remote" --exclude ".ansible/*"
         securityContext:
           runAsNonRoot: true
           runAsUser: 1001

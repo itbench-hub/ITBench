@@ -75,7 +75,7 @@ ansible_environment=(
 )
 
 # Each scenario's create.yml and destroy.yml import the `cluster` and `tools` roles, molecule.yml passes
-# --inventory=<repo>/inventory, and the Kind create task runs `itbench configure environment` (src).
+# --inventory=<repo>/inventory, and `install:dependencies:dev` runs `itbench generate passwords ansible-vault` (src).
 molecule_environment=(
   src
   project/roles/cluster

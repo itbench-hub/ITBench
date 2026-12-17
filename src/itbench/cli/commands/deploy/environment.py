@@ -181,7 +181,7 @@ def deploy_environment(trial: ITBenchTrial, kubeconfig: str, only: str | None, v
         "environment_recorder_management_enabled": "recorders" in steps,
     }
 
-    invocation = runner.invocation(
+    invocation = runner.trial_invocation(
         "manage_environment.yaml", trial, extra_vars=environment_vars, tags=["install"], kubeconfig=kubeconfig
     )
     run_step(invocation, status="Deploying environment…", failure="Environment deploy", verbose=verbose)

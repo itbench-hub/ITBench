@@ -155,8 +155,6 @@ mise run destroy:cluster:orchestrator
 mise run create:cluster:environment
 ```
 
-The task also runs `itbench configure environment` against the new cluster, which taints its sandbox worker nodes. It runs the ITBench CLI from the root of the repository with the `uv` that mise installs, so `mise run install:dependencies` is not needed first. The first run builds the CLI's environment in the repository root.
-
 2. Open a new terminal window and run the following command to start the Cloud Provider Kind
 ```shell
 mise run start:provider

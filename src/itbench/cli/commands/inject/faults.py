@@ -39,7 +39,7 @@ def _inject_group(
     group: dict, index: int, kubeconfig: str, verbose: bool, trial: ITBenchTrial
 ) -> AnsiblePlaybookError | None:
     """Inject one fault group, returning the error instead of raising it so groups can run side by side."""
-    invocation = runner.invocation(
+    invocation = runner.trial_invocation(
         "manage_faults.yaml",
         trial,
         extra_vars=_group_extra_vars(group, index),

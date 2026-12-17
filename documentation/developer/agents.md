@@ -7,14 +7,16 @@ The [`agents`](../../project/roles/agents) role holds everything that exists onl
 
 ## Agents
 
-Which agents exist is chosen with two role variables. They can be set in a scenario's `extra_variables.yaml` (keys starting with `agents_` are forwarded by `deploy environment --scenario`).
+Which agents exist is chosen with two role variables. The token lifetimes are two more. They can be set in a scenario's `extra_variables.yaml` (keys starting with `agents_` are forwarded by `deploy environment --scenario`).
 
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `agents_diagnosis_enabled` | `true` | Creates the read-only `agent-diagnosis` ServiceAccount. |
 | `agents_remediation_enabled` | `false` | Creates the `agent-remediation` ServiceAccount and turns on the containment layer below. |
+| `agents_diagnosis_duration` | `15` | Minutes the diagnosis token lasts, at least 10. |
+| `agents_remediation_duration` | `10` | Minutes the remediation token lasts, at least 10. |
 
-Both ServiceAccounts live in the `itbench-agents` namespace, carry the `itbench.io/agent-mission` label (the CLI finds them by it), and never mount a token automatically.
+Both ServiceAccounts live in the `itbench-agents` namespace, carry the `itbench.io/agent-mission` label (the `generate` tasks find them by it), and never mount a token automatically.
 
 ## Access model
 
@@ -52,14 +54,14 @@ All servers are reached through one HTTPS Gateway, `itbench-mcp` in `itbench-mcp
 | OpenCost | `/mcp/opencost` | Part of the OpenCost Helm release. |
 | Prometheus | `/mcp/prometheus` | Helm release in `itbench-mcp-servers` with an explicit list of read-only tools, never `all`. |
 
-Every route requires the header `Authorization: Bearer <token>`. A request without it gets a 404 from the Gateway and never reaches a server. The token is `itbench_kubernetes_gateways.mcp.token`, a random value kept in the file `<trial directory>/.ansible/passwords/mcp-token`, so it stays the same within a trial and differs between trials.
+Every route requires the header `Authorization: Bearer <token>`. A request without it gets a 404 from the Gateway and never reaches a server. The token is `itbench_kubernetes_gateways.mcp.token`, a random value kept in the file `<trial directory>/artifacts/mcp-token`, so it stays the same within a trial and differs between trials.
 
 >[!NOTE]
 >Prometheus returns series for every namespace, including the infrastructure ones. This is accepted.
 
 ## The bundle
 
-`itbench generate bundle` reads what the `agents` role stored in the Secret `itbench-agent-bundle` (`itbench-mcp-servers`), issues a short-lived kubeconfig for each agent that was deployed, and prints one JSON document:
+`itbench generate bundle` runs the `generate` tasks of the `agents` role for one trial. They write the MCP endpoints and a new token for each ServiceAccount that exists into the `artifacts` directory of the trial (`mcp.json` and `agent-<mission>-token`), and ITBench then joins them into `artifacts/bundle.json`:
 
 ```json
 {
@@ -68,22 +70,21 @@ Every route requires the header `Authorization: Bearer <token>`. A request witho
     "opencost": null,
     "prometheus": "https://<address>:8443/mcp/prometheus"
   },
-  "headers": {"Authorization": "Bearer <token>"},
-  "ca_certificate": "-----BEGIN CERTIFICATE-----...",
-  "kubeconfigs": {"diagnosis": "<kubeconfig>", "remediation": null}
+  "mcp_certificate": "-----BEGIN CERTIFICATE-----...",
+  "kubeconfigs": {"diagnosis": {"apiVersion": "v1", "kind": "Config", "...": "..."}, "remediation": null}
 }
 ```
 
-A server that was not installed is `null`, and so is the kubeconfig of an agent that was not deployed.
+A server that was not installed is `null`, and so is the kubeconfig of an agent that was not deployed. Each kubeconfig holds the server and CA certificate of the `--kubeconfig` you pass and the token of that agent, nothing else of your credentials. The bearer token for the MCP servers is not part of `bundle.json`. It is the file `artifacts/mcp-token`, and the agent runner sends it as `Authorization: Bearer <token>`.
 
 ```shell
-uv run itbench generate bundle --kubeconfig ~/.kube/config > bundle.json
-uv run itbench generate bundle --duration 30 --output ./agent --kubeconfig ~/.kube/config
+uv run itbench generate bundle --kubeconfig ~/.kube/config
+uv run itbench generate bundle --scenario 5 --trial 2 --kubeconfig ~/.kube/config
 ```
 
-- The MCP half is written at deploy time. The kubeconfig half is minted when the command runs, because the tokens expire (15 to 60 minutes, 15 by default, set with `--duration`).
-- The bundle holds credentials. With `--output` the file is written readable by the owner only.
-- To get a single kubeconfig, use `itbench generate kubeconfig --mission diagnosis|remediation`.
+- The tokens are minted when the command runs, because they expire (`agents_diagnosis_duration` and `agents_remediation_duration`).
+- The files in `artifacts` hold credentials and are written readable by the owner only. The topology salt of the Kubernetes topology collector is kept in the same directory.
+- The trial must have been deployed first. `generate bundle` fails when `artifacts/mcp.json` cannot be written, and the CLI reports it.
 - On macOS the Gateway address is not usable with `cloud-provider-kind`. See [`clusters/kind/README.md`](../../clusters/kind/README.md).
 
 ## Kubernetes MCP server

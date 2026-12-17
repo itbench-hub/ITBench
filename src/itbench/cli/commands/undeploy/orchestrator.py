@@ -28,7 +28,7 @@ def undeploy_orchestrator(kubeconfig: str, verbose: bool, yes: bool) -> None:
     ):
         return
 
-    invocation = runner.invocation("manage_orchestrator.yaml", tags=["uninstall"], kubeconfig=kubeconfig)
+    invocation = runner.orchestrator_invocation("manage_orchestrator.yaml", tags=["uninstall"], kubeconfig=kubeconfig)
     run_step(invocation, status="Undeploying orchestrator…", failure="Orchestrator undeploy", verbose=verbose)
 
     console.print("[green]Orchestrator undeployed successfully.[/green]")

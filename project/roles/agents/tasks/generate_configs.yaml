@@ -37,27 +37,11 @@
     release_state: ["deployed"]
   register: agents_mcp_server_prometheus
 
-# Written last, from what exists: a server that was not installed is `null`.
-# `generate bundle` adds the kubeconfigs, which cannot be written here because their tokens expire.
-# Neither agent has any RBAC on this Secret.
-- name: Create Secret with the agent bundle
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: v1
-      kind: Secret
-      data:
-        ca.crt: "{{ agents_mcp_gateway_ca_secret.resources[0].data['tls.crt'] }}"
-        mcp_servers: "{{ _mcp_servers | ansible.builtin.to_json | ansible.builtin.b64encode }}"
-        token: "{{ itbench_kubernetes_gateways.mcp.token | ansible.builtin.b64encode }}"
-      metadata:
-        labels:
-          "itbench.io/ansible-role": agents
-          "itbench.io/layer": ai-integration
-        name: itbench-agent-bundle
-        namespace: "{{ itbench_namespaces.mcp_servers }}"
-      type: Opaque
-    state: present
-  no_log: true
+- name: Write MCP server connection credentials
+  ansible.builtin.copy:
+    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
+    dest: "{{ [itbench_trial_workspace_directory.artifacts, 'mcp.json'] | ansible.builtin.path_join }}"
+    mode: "0600"
   vars:
     _endpoint: >-
       {{
@@ -67,11 +51,21 @@
           agents_mcp_gateway.resources[0].spec.listeners[0].port
         )
       }}
-    _mcp_servers: >-
-      {{
-        {
-          "jaeger": (_endpoint ~ "jaeger") if agents_mcp_server_jaeger.resources | ansible.builtin.length > 0 else none,
-          "opencost": (_endpoint ~ "opencost") if agents_mcp_server_opencost.status is ansible.builtin.defined else none,
-          "prometheus": (_endpoint ~ "prometheus") if agents_mcp_server_prometheus.status is ansible.builtin.defined else none
-        }
-      }}
+    _content:
+      mcp:
+        certificateAuthority:
+          certificate: >-
+            {{
+              agents_mcp_gateway_ca_secret.resources[0].data['tls.crt'] |
+              ansible.builtin.b64decode
+            }}
+        servers:
+          jaeger:
+            enabled: "{{ agents_mcp_server_jaeger.resources | ansible.builtin.length > 0 }}"
+            endpoint: "{{ _endpoint ~ 'jaeger' }}"
+          opencost:
+            enabled: "{{ agents_mcp_server_opencost.status is ansible.builtin.defined }}"
+            endpoint: "{{ _endpoint ~ 'opencost' }}"
+          prometheus:
+            enabled: "{{ agents_mcp_server_prometheus.status is ansible.builtin.defined }}"
+            endpoint: "{{ _endpoint ~ 'prometheus' }}"

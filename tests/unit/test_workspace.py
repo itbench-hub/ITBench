@@ -9,6 +9,8 @@ import pytest
 
 from itbench.run import DEFAULT_RUN_ID, ITBenchRun
 from itbench.workspace import (
+    ITBenchInvocationsWorkspace,
+    ITBenchOrchestratorWorkspace,
     ITBenchPasswordsWorkspace,
     ITBenchRunsWorkspace,
     ITBenchTrialWorkspace,
@@ -25,6 +27,7 @@ def test_workspace_root_is_below_the_home_directory(tmp_path: Path, monkeypatch:
 
     assert ITBenchWorkspace().root == tmp_path / ".itbench"
     assert ITBenchWorkspace().passwords.root == tmp_path / ".itbench" / "passwords"
+    assert ITBenchWorkspace().orchestrator.directory == tmp_path / ".itbench" / "orchestrator"
     assert ITBenchWorkspace().runs.root == tmp_path / ".itbench" / "runs"
 
 
@@ -48,6 +51,7 @@ def test_building_the_workspace_touches_nothing(tmp_path: Path) -> None:
     workspace = ITBenchWorkspace(tmp_path / "workspace")
 
     assert workspace.passwords.ansible_vault == tmp_path / "workspace" / "passwords" / "ansible-vault"
+    assert workspace.orchestrator.directory == tmp_path / "workspace" / "orchestrator"
     assert workspace.runs.root == tmp_path / "workspace" / "runs"
     assert list(tmp_path.iterdir()) == []
 
@@ -94,6 +98,37 @@ def test_passwords_read_strips_the_trailing_newline(tmp_path: Path) -> None:
     assert passwords.read_ansible_vault() == "secret"
 
 
+def test_invocations_workspace_paths(tmp_path: Path) -> None:
+    invocations = ITBenchInvocationsWorkspace(tmp_path / "invocations")
+
+    assert invocations.directory == tmp_path / "invocations"
+    assert invocations.ansible_directory == tmp_path / "invocations" / ".ansible"
+    assert invocations.invocations_directory == tmp_path / "invocations" / ".ansible" / "invocations"
+    assert invocations.invocation_directory("abc") == tmp_path / "invocations" / ".ansible" / "invocations" / "abc"
+    assert not invocations.directory.exists()
+
+
+def test_invocations_workspace_ensure_creates_the_invocations_directory_only(tmp_path: Path) -> None:
+    invocations = ITBenchInvocationsWorkspace(tmp_path / "invocations")
+
+    assert invocations.ensure() == tmp_path / "invocations"
+
+    assert invocations.invocations_directory.is_dir()
+    assert sorted(path.name for path in invocations.directory.iterdir()) == [".ansible"]
+
+
+def test_orchestrator_workspace_is_an_invocations_workspace(tmp_path: Path) -> None:
+    orchestrator = ITBenchOrchestratorWorkspace(tmp_path / "orchestrator")
+
+    assert isinstance(orchestrator, ITBenchInvocationsWorkspace)
+    assert orchestrator.invocation_directory("abc") == tmp_path / "orchestrator" / ".ansible" / "invocations" / "abc"
+    assert not hasattr(orchestrator, "artifacts_directory")
+
+
+def test_trial_workspace_is_an_invocations_workspace(tmp_path: Path) -> None:
+    assert isinstance(ITBenchTrialWorkspace(tmp_path / "1"), ITBenchInvocationsWorkspace)
+
+
 def test_trial_workspace_paths(tmp_path: Path) -> None:
     trial = ITBenchTrialWorkspace(tmp_path / "1")
 
@@ -101,17 +136,20 @@ def test_trial_workspace_paths(tmp_path: Path) -> None:
     assert trial.ansible_directory == tmp_path / "1" / ".ansible"
     assert trial.invocations_directory == tmp_path / "1" / ".ansible" / "invocations"
     assert trial.passwords_directory == tmp_path / "1" / ".ansible" / "passwords"
+    assert trial.artifacts_directory == tmp_path / "1" / "artifacts"
+
     assert trial.invocation_directory("abc") == tmp_path / "1" / ".ansible" / "invocations" / "abc"
     assert not trial.directory.exists()
 
 
-def test_trial_workspace_ensure_creates_the_private_directories(tmp_path: Path) -> None:
+def test_trial_workspace_ensure_creates_the_private_directories_and_the_artifacts(tmp_path: Path) -> None:
     trial = ITBenchTrialWorkspace(tmp_path / "1")
 
     assert trial.ensure() == tmp_path / "1"
 
     assert trial.invocations_directory.is_dir()
     assert trial.passwords_directory.is_dir()
+    assert trial.artifacts_directory.is_dir()
 
 
 def test_trial_workspace_remove_deletes_the_trial(tmp_path: Path) -> None:

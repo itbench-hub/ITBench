@@ -14,7 +14,7 @@ from itbench.workspace import ITBenchWorkspace
 @pytest.fixture
 def invocation(tmp_path: Path) -> AnsibleRunnerInvocation:
     runner = AnsibleRunner(ITBenchRepository(tmp_path / "repository"), ITBenchWorkspace(tmp_path / "workspace"))
-    return runner.invocation("my.yaml", extra_vars={"k": "v"}, tags=["install"])
+    return runner.orchestrator_invocation("my.yaml", extra_vars={"k": "v"}, tags=["install"])
 
 
 def _run(invocation: AnsibleRunnerInvocation, verbose: bool = False) -> None:

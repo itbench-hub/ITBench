@@ -100,7 +100,7 @@ def schedule_benchmark(
     if seed is not None:
         extra_vars["argo_benchmark_fault_injection_seed"] = seed
 
-    invocation = runner.invocation(
+    invocation = runner.orchestrator_invocation(
         "manage_orchestrator.yaml", extra_vars=extra_vars, tags=["schedule"], kubeconfig=kubeconfig
     )
     run_step(invocation, status="Scheduling benchmark…", failure="Benchmark scheduling", verbose=verbose)

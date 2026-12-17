@@ -148,7 +148,7 @@ mise run destroy:cluster:orchestrator
 mise run create:cluster:environment
 ```
 
-The cluster has 3 nodes: the control plane and 2 workers. The task also runs `itbench configure environment` against it, which taints the sandbox worker nodes and needs at least 2 workers. It runs the ITBench CLI from the root of the repository with the `uv` that mise installs, so `mise run install:dependencies` is not needed first. The first run builds the CLI's environment in the repository root.
+The cluster has 3 nodes: the control plane and 2 workers. `itbench deploy environment` needs at least 2 workers, because it labels and taints the sandbox worker nodes.
 
 2. Open a new terminal window and run the following command to start the Minikube tunnel
 ```shell

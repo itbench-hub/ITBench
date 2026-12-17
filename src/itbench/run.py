@@ -8,7 +8,6 @@ directories.
 import uuid
 
 from dataclasses import dataclass
-from typing import Any
 
 DEFAULT_RUN_ID = uuid.UUID(int=0)
 DEFAULT_SCENARIO = 0
@@ -45,11 +44,3 @@ class ITBenchTrial:
     def __post_init__(self) -> None:
         if self.number < 1:
             raise ValueError(f"A trial number starts at 1, not {self.number}.")
-
-    def variables(self) -> dict[str, Any]:
-        """Extra variables that tell the playbooks which trial they work on."""
-        return {
-            "trial_number": self.number,
-            "trial_run_id": str(self.run.id),
-            "trial_scenario": str(self.run.scenario),
-        }

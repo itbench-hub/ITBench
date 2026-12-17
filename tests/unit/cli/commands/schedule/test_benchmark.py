@@ -9,10 +9,9 @@ import pytest
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
+from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation, AnsibleRunnerOrchestratorInvocation
 from itbench.cli.commands.schedule.benchmark import schedule_benchmark
 from itbench.repository import ITBenchRepository
-from itbench.run import ITBenchRun
 from itbench.workspace import workspace
 
 S3 = "---\nstorage_s3_bucket: bucket\nstorage_s3_endpoint: https://s3.example.com\nstorage_s3_directory: runs\n"
@@ -38,6 +37,7 @@ def test_schedule_benchmark_success_with_defaults() -> None:
     assert "Scheduled 1 trial(s) of scenario 5" in result.output
     mock_run.assert_called_once()
     invocation = mock_run.call_args.args[0]
+    assert isinstance(invocation, AnsibleRunnerOrchestratorInvocation)
     assert invocation.playbook == "manage_orchestrator.yaml"
     assert invocation.tags == ("schedule",)
     assert invocation.extra_vars == {
@@ -148,11 +148,11 @@ def test_schedule_benchmark_rejects_non_integer_seed() -> None:
     assert result.exit_code == 2
 
 
-def test_schedule_benchmark_writes_extra_vars_into_the_default_trial() -> None:
+def test_schedule_benchmark_writes_extra_vars_into_the_orchestrator_workspace() -> None:
     with patch("ansible_runner.run", return_value=MagicMock(rc=0)) as mock_run:
         CliRunner().invoke(schedule_benchmark, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
 
-    invocations = workspace.runs.trial(ITBenchRun().trial()).invocations_directory
+    invocations = workspace.orchestrator.invocations_directory
     artifact_dir = Path(mock_run.call_args.kwargs["artifact_dir"])
     assert artifact_dir.parent == invocations
     assert (artifact_dir / "extra_vars.json").is_file()

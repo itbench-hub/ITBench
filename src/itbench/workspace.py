@@ -3,9 +3,13 @@
 :class:`ITBenchWorkspace` (:data:`workspace`) composes one class for each directory it holds. Each class owns the disk
 operations of its own directory and nothing above it::
 
-    <root>/passwords/   ITBenchPasswordsWorkspace   passwords that are shared by all runs
-    <root>/runs/        ITBenchRunsWorkspace        <run id>/<scenario>/<trial>/
-                        ITBenchTrialWorkspace       the contents of one trial directory
+    <root>/passwords/       ITBenchPasswordsWorkspace      passwords that are shared by all runs
+    <root>/orchestrator/    ITBenchOrchestratorWorkspace   the output of the commands that manage the orchestrator
+    <root>/runs/            ITBenchRunsWorkspace           <run id>/<scenario>/<trial>/
+                            ITBenchTrialWorkspace          the contents of one trial directory
+
+The orchestrator and a trial are both places where a CLI invocation writes its output, so they share
+:class:`ITBenchInvocationsWorkspace`.
 
 A run and a trial (:mod:`itbench.run`) say which run and trial they are. The classes here turn them into directories,
 and rebuild them from the directory names. Building any of these classes does not touch the disk. Only the methods that
@@ -61,16 +65,13 @@ class ITBenchPasswordsWorkspace:
         return True
 
 
-class ITBenchTrialWorkspace:
-    """The directory of one trial and what is private to it.
+class ITBenchInvocationsWorkspace:
+    """A directory that receives the output of CLI invocations, and what is private to them.
 
     Layout::
 
         <directory>/
             .ansible/invocations/<invocation id>/   output of one CLI command
-            .ansible/passwords/<name>               generated passwords, never uploaded
-            <group>-fault/                          injection records
-            <recorder volume name>/                 exports
     """
 
     def __init__(self, directory: Path) -> None:
@@ -78,12 +79,12 @@ class ITBenchTrialWorkspace:
 
     @property
     def directory(self) -> Path:
-        """Directory of the trial. It may not exist."""
+        """Directory of the workspace. It may not exist."""
         return self._directory
 
     @property
     def ansible_directory(self) -> Path:
-        """Directory of what is private to the trial and never uploaded."""
+        """Directory of what is private to the workspace and never uploaded."""
         return self._directory / ".ansible"
 
     @property
@@ -91,19 +92,51 @@ class ITBenchTrialWorkspace:
         """Directory that holds the output of each CLI invocation."""
         return self.ansible_directory / "invocations"
 
-    @property
-    def passwords_directory(self) -> Path:
-        """Directory that holds the generated passwords."""
-        return self.ansible_directory / "passwords"
-
     def invocation_directory(self, invocation_id: str) -> Path:
         """Directory of one CLI invocation. It may not exist."""
         return self.invocations_directory / invocation_id
 
     def ensure(self) -> Path:
-        """Create the trial directory with its ``.ansible`` subdirectories and return it."""
+        """Create the directory with its ``.ansible/invocations`` subdirectory and return it."""
         self.invocations_directory.mkdir(parents=True, exist_ok=True)
+        return self._directory
+
+
+class ITBenchOrchestratorWorkspace(ITBenchInvocationsWorkspace):
+    """The ``orchestrator`` directory: the output of the commands that manage the orchestrator cluster.
+
+    The orchestrator cluster does not run a trial, so these commands have no run, scenario or trial directory.
+    """
+
+
+class ITBenchTrialWorkspace(ITBenchInvocationsWorkspace):
+    """The directory of one trial and what is private to it.
+
+    Layout::
+
+        <directory>/
+            .ansible/invocations/<invocation id>/   output of one CLI command
+            .ansible/passwords/<name>               generated passwords, never uploaded
+            artifacts/                              what the agent runner is given: the bundle, its tokens, the salt
+            <group>-fault/                          injection records
+            <recorder volume name>/                 exports
+    """
+
+    @property
+    def passwords_directory(self) -> Path:
+        """Directory that holds the generated passwords."""
+        return self.ansible_directory / "passwords"
+
+    @property
+    def artifacts_directory(self) -> Path:
+        """Directory that holds the agent bundle and the files it is made of."""
+        return self._directory / "artifacts"
+
+    def ensure(self) -> Path:
+        """Create the trial directory with its ``.ansible`` and ``artifacts`` subdirectories and return it."""
+        super().ensure()
         self.passwords_directory.mkdir(parents=True, exist_ok=True)
+        self.artifacts_directory.mkdir(parents=True, exist_ok=True)
         return self._directory
 
     def remove(self) -> bool:
@@ -205,6 +238,11 @@ class ITBenchWorkspace:
     def passwords(self) -> ITBenchPasswordsWorkspace:
         """The ``passwords`` directory."""
         return ITBenchPasswordsWorkspace(self.root / "passwords")
+
+    @property
+    def orchestrator(self) -> ITBenchOrchestratorWorkspace:
+        """The ``orchestrator`` directory."""
+        return ITBenchOrchestratorWorkspace(self.root / "orchestrator")
 
     @property
     def runs(self) -> ITBenchRunsWorkspace:

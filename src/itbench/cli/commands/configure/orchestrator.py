@@ -25,7 +25,7 @@ def configure_orchestrator_command(kubeconfig: str, verbose: bool) -> None:
         itbench configure orchestrator --kubeconfig ~/.kube/config
         itbench configure orchestrator -v --kubeconfig ~/.kube/config
     """
-    invocation = runner.invocation("manage_orchestrator.yaml", tags=["configure"], kubeconfig=kubeconfig)
+    invocation = runner.orchestrator_invocation("manage_orchestrator.yaml", tags=["configure"], kubeconfig=kubeconfig)
     run_step(invocation, status="Configuring orchestrator…", failure="Orchestrator configuration", verbose=verbose)
 
     # TODO: Generate bearer token for login credentials

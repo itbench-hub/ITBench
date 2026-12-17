@@ -67,25 +67,6 @@ def test_trial_is_frozen() -> None:
         ITBenchRun().trial().number = 2  # type: ignore[misc]
 
 
-def test_trial_variables_name_the_trial() -> None:
-    run_id = uuid.uuid4()
-    trial = ITBenchRun(id=run_id, scenario=5).trial(2)
-
-    assert trial.variables() == {
-        "trial_number": 2,
-        "trial_run_id": str(run_id),
-        "trial_scenario": "5",
-    }
-
-
-def test_trial_variables_of_the_default_run() -> None:
-    variables = ITBenchRun().trial().variables()
-
-    assert variables["trial_run_id"] == str(DEFAULT_RUN_ID)
-    assert variables["trial_scenario"] == "0"
-    assert variables["trial_number"] == 1
-
-
 def test_trial_can_be_built_from_a_run() -> None:
     run = ITBenchRun(scenario=5)
 

@@ -27,7 +27,7 @@ def export_records(trial: ITBenchTrial, kubeconfig: str, verbose: bool) -> None:
         itbench export records --kubeconfig ~/.kube/config
         itbench export records -v --scenario 5 --trial 2 --kubeconfig ~/.kube/config
     """
-    invocation = runner.invocation(
+    invocation = runner.trial_invocation(
         "manage_environment.yaml",
         trial,
         extra_vars={

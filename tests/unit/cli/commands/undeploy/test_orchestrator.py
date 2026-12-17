@@ -7,9 +7,8 @@ from unittest.mock import patch
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
+from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation, AnsibleRunnerOrchestratorInvocation
 from itbench.cli.commands.undeploy.orchestrator import undeploy_orchestrator
-from itbench.run import ITBenchRun
 
 
 def test_undeploy_orchestrator_with_yes_flag_success() -> None:
@@ -22,11 +21,11 @@ def test_undeploy_orchestrator_with_yes_flag_success() -> None:
     assert "Orchestrator undeployed successfully" in result.output
     mock_run.assert_called_once()
     invocation = mock_run.call_args.args[0]
+    assert isinstance(invocation, AnsibleRunnerOrchestratorInvocation)
     assert invocation.playbook == "manage_orchestrator.yaml"
     assert invocation.extra_vars == {}
     assert invocation.tags == ("uninstall",)
     assert invocation.kubeconfig == "/kube.conf"
-    assert invocation.trial == ITBenchRun().trial()
     assert mock_run.call_args.kwargs["verbose"] is False
 
 

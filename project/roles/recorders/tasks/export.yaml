@@ -44,18 +44,3 @@
     - name: Import Prometheus Recorder export tasks
       ansible.builtin.import_tasks:
         file: export_prometheus.yaml
-
-# The salt that the topology collector hashes Secret values with is kept with the exports, so that the hashes can be
-# checked later. It only exists when the collector was installed for this trial.
-- name: Retrieve salt of the Kubernetes topology collector
-  ansible.builtin.stat:
-    path: "{{ [itbench_trial_workspace_directory.passwords, 'topology-salt'] | ansible.builtin.path_join }}"
-  register: recorders_topology_salt
-
-- name: Copy salt of the Kubernetes topology collector to the trial directory
-  ansible.builtin.copy:
-    dest: "{{ [itbench_trial_workspace_directory.records, 'topology-salt'] | ansible.builtin.path_join }}"
-    mode: "0644"
-    src: "{{ recorders_topology_salt.stat.path }}"
-  when:
-    - recorders_topology_salt.stat.exists

@@ -1,9 +1,10 @@
 """Execution of the Ansible playbooks of the CLI commands, and the Ansible Vault encryption of their variables.
 
 :class:`AnsibleRunner` (:data:`runner`) knows where the playbooks, the inventory and ``ansible.cfg`` are
-(:mod:`itbench.repository`) and where the output of a trial goes (:mod:`itbench.workspace`). It hands out one
-:class:`AnsibleRunnerInvocation` for each playbook run. Building either does not touch the disk. Only
-:meth:`AnsibleRunnerInvocation.run` creates directories and files.
+(:mod:`itbench.repository`) and where the output goes (:mod:`itbench.workspace`). It hands out one
+:class:`AnsibleRunnerInvocation` for each playbook run: an :class:`AnsibleRunnerTrialInvocation` for a trial of the
+environment cluster, and an :class:`AnsibleRunnerOrchestratorInvocation` for the orchestrator cluster, which has no
+trial. Building either does not touch the disk. Only :meth:`AnsibleRunnerInvocation.run` creates directories and files.
 
 :class:`AnsibleVault` (:data:`vault`) encrypts values with the password of the workspace, so that the files that the
 CLI generates for the playbooks can hold secrets. The benchmark runner image does not use it.
@@ -14,6 +15,7 @@ import os
 import sys
 import uuid
 
+from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,8 +28,14 @@ from ansible.parsing.vault import VaultLib, VaultSecret
 from ansible_runner.exceptions import AnsibleRunnerException
 
 from itbench.repository import ITBenchRepository, repository
-from itbench.run import ITBenchRun, ITBenchTrial
-from itbench.workspace import ITBenchTrialWorkspace, ITBenchWorkspace, workspace
+from itbench.run import ITBenchTrial
+from itbench.workspace import (
+    ITBenchInvocationsWorkspace,
+    ITBenchOrchestratorWorkspace,
+    ITBenchTrialWorkspace,
+    ITBenchWorkspace,
+    workspace,
+)
 
 
 class AnsiblePlaybookError(RuntimeError):
@@ -48,7 +56,7 @@ class AnsiblePlaybookError(RuntimeError):
 class AnsibleRunner:
     """Where the playbooks run from and where their output goes.
 
-    The Ansible project, the inventory and ``ansible.cfg`` come from a repository, and the directory of each trial
+    The Ansible project, the inventory and ``ansible.cfg`` come from a repository, and the output directories
     from a workspace. Both are resolved on every access, so a changed environment is followed.
     """
 
@@ -75,22 +83,45 @@ class AnsibleRunner:
         """The directory of a trial, which receives the output of its invocations. It may not exist."""
         return self._workspace.runs.trial(trial)
 
-    def invocation(
+    def orchestrator_workspace(self) -> ITBenchOrchestratorWorkspace:
+        """The directory that receives the output of the orchestrator invocations. It may not exist."""
+        return self._workspace.orchestrator
+
+    def trial_invocation(
         self,
         playbook: str,
-        trial: ITBenchTrial | None = None,
+        trial: ITBenchTrial,
         extra_vars: Mapping[str, Any] | None = None,
         tags: Sequence[str] = (),
         kubeconfig: str | None = None,
-    ) -> AnsibleRunnerInvocation:
-        """One run of *playbook*, a filename relative to the Ansible project. It does not run until :meth:`run`.
+    ) -> AnsibleRunnerTrialInvocation:
+        """One run of *playbook*, a filename relative to the Ansible project, for a trial of the environment cluster.
 
-        Without a *trial* the invocation belongs to trial 1 of the default run.
+        It does not run until :meth:`AnsibleRunnerInvocation.run`.
         """
-        return AnsibleRunnerInvocation(
+        return AnsibleRunnerTrialInvocation(
             runner=self,
             playbook=playbook,
-            trial=trial if trial is not None else ITBenchRun().trial(),
+            trial=trial,
+            extra_vars=extra_vars or {},
+            tags=tuple(tags),
+            kubeconfig=kubeconfig,
+        )
+
+    def orchestrator_invocation(
+        self,
+        playbook: str,
+        extra_vars: Mapping[str, Any] | None = None,
+        tags: Sequence[str] = (),
+        kubeconfig: str | None = None,
+    ) -> AnsibleRunnerOrchestratorInvocation:
+        """One run of *playbook*, a filename relative to the Ansible project, against the orchestrator cluster.
+
+        It does not run until :meth:`AnsibleRunnerInvocation.run`.
+        """
+        return AnsibleRunnerOrchestratorInvocation(
+            runner=self,
+            playbook=playbook,
             extra_vars=extra_vars or {},
             tags=tuple(tags),
             kubeconfig=kubeconfig,
@@ -98,8 +129,8 @@ class AnsibleRunner:
 
 
 @dataclass(frozen=True)
-class AnsibleRunnerInvocation:
-    """One playbook run: what it runs, for which trial, and where its output goes.
+class AnsibleRunnerInvocation(ABC):
+    """One playbook run: what it runs and where its output goes. The subclasses say which workspace receives it.
 
     *extra_vars* are passed to the playbook and recorded in ``extra_vars.json`` next to the output. *tags* limit the
     tasks that run. *kubeconfig* is the path of the kubeconfig file the playbook uses. The id names the directory of
@@ -108,7 +139,6 @@ class AnsibleRunnerInvocation:
 
     runner: AnsibleRunner
     playbook: str
-    trial: ITBenchTrial
     extra_vars: Mapping[str, Any] = field(default_factory=dict)
     tags: tuple[str, ...] = ()
     kubeconfig: str | None = None
@@ -127,29 +157,29 @@ class AnsibleRunnerInvocation:
             handle.close()
 
     @property
+    @abstractmethod
+    def workspace(self) -> ITBenchInvocationsWorkspace:
+        """The workspace that receives the output of this invocation. It may not exist."""
+
+    @property
     def directory(self) -> Path:
         """Directory that holds the output of this invocation. It may not exist."""
-        return self.runner.trial_workspace(self.trial).invocation_directory(self.id)
+        return self.workspace.invocation_directory(self.id)
 
     @property
     def extra_vars_file(self) -> Path:
         """The file that records *extra_vars*. It may not exist."""
         return self.directory / "extra_vars.json"
 
-    def variables(self) -> dict[str, Any]:
-        """The extra variables of the playbook: the interpreter, the trial, where it keeps its files, then *extra_vars*.
+    def workspace_variables(self) -> dict[str, Any]:
+        """Extra variables that tell the playbook where its workspace keeps its files. None unless overridden."""
+        return {}
 
-        ``itbench_trial_workspace_directory`` holds the ``records`` directory of the trial and its ``passwords``
-        directory.
-        """
-        trial_workspace = self.runner.trial_workspace(self.trial)
+    def variables(self) -> dict[str, Any]:
+        """The extra variables of the playbook: the interpreter, the workspace variables, then *extra_vars*."""
         return {
             "ansible_python_interpreter": sys.executable,
-            **self.trial.variables(),
-            "itbench_trial_workspace_directory": {
-                "records": str(trial_workspace.directory),
-                "passwords": str(trial_workspace.passwords_directory),
-            },
+            **self.workspace_variables(),
             **self.extra_vars,
         }
 
@@ -162,7 +192,7 @@ class AnsibleRunnerInvocation:
         return environment
 
     def run(self, verbose: bool = False) -> ansible_runner.Runner:
-        """Create the trial and invocation directories, record *extra_vars* and run the playbook.
+        """Create the workspace and invocation directories, record *extra_vars* and run the playbook.
 
         Args:
             verbose: Stream the Ansible output to the terminal. When false the output is
@@ -174,7 +204,7 @@ class AnsibleRunnerInvocation:
         Raises:
             AnsiblePlaybookError: If the playbook exits with a non-zero return code.
         """
-        self.runner.trial_workspace(self.trial).ensure()
+        self.workspace.ensure()
         self.directory.mkdir(parents=True, exist_ok=True)
         self.extra_vars_file.write_text(json.dumps(dict(self.extra_vars), indent=2), encoding="utf-8")
 
@@ -197,6 +227,39 @@ class AnsibleRunnerInvocation:
             raise AnsiblePlaybookError(self.playbook, result.rc, self.directory, output)
 
         return result
+
+
+@dataclass(frozen=True)
+class AnsibleRunnerTrialInvocation(AnsibleRunnerInvocation):
+    """One playbook run against the environment cluster, for one trial. Its output goes to the trial workspace."""
+
+    trial: ITBenchTrial = field(kw_only=True)
+
+    @property
+    def workspace(self) -> ITBenchTrialWorkspace:
+        """The directory of the trial. It may not exist."""
+        return self.runner.trial_workspace(self.trial)
+
+    def workspace_variables(self) -> dict[str, Any]:
+        """``itbench_trial_workspace_directory``: the ``records``, ``passwords`` and ``artifacts`` directories."""
+        trial_workspace = self.workspace
+        return {
+            "itbench_trial_workspace_directory": {
+                "artifacts": str(trial_workspace.artifacts_directory),
+                "passwords": str(trial_workspace.passwords_directory),
+                "records": str(trial_workspace.directory),
+            },
+        }
+
+
+@dataclass(frozen=True)
+class AnsibleRunnerOrchestratorInvocation(AnsibleRunnerInvocation):
+    """One playbook run against the orchestrator cluster. It has no trial, so its output goes to the orchestrator."""
+
+    @property
+    def workspace(self) -> ITBenchOrchestratorWorkspace:
+        """The orchestrator directory. It may not exist."""
+        return self.runner.orchestrator_workspace()
 
 
 class VaultEncryptedUnicode(str):

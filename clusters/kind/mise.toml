@@ -9,13 +9,12 @@
 CILIUM_VERSION = "1.20.6"
 
 [tasks."create:cluster:environment"]
-description = "Create and configure the local environment Kind cluster and export its kubeconfig"
+description = "Create the local environment Kind cluster and export its kubeconfig"
 run = [
     "mkdir -p kubeconfigs",
     "kind create cluster --config configs/environment.yaml --kubeconfig kubeconfigs/kind-environment",
     "helm install cilium oci://quay.io/cilium/charts/cilium --version $CILIUM_VERSION --namespace kube-system --set ipam.mode=kubernetes --set cni.exclusive=false --set socketLB.enabled=true --set socketLB.hostNamespaceOnly=true",
     "bash scripts/approve-kubelet-csrs.sh kubeconfigs/kind-environment",
-    "uv run --project ../.. --no-dev itbench configure environment --kubeconfig kubeconfigs/kind-environment",
     'echo "Run the following command to access the cluster (kind-environment) using kubectl:"',
     'echo "export KUBECONFIG=$PWD/kubeconfigs/kind-environment"',
 ]

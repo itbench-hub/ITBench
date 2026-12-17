@@ -283,7 +283,9 @@ def test_deploy_environment_writes_the_extra_vars_into_the_trial() -> None:
     assert result.exit_code == 0
     kwargs = mock_run.call_args.kwargs
     artifact_dir = Path(kwargs["artifact_dir"])
-    assert kwargs["extravars"]["trial_number"] == trial.number
+    assert kwargs["extravars"]["itbench_trial_workspace_directory"]["records"] == str(
+        workspace.runs.trial(trial).directory
+    )
     assert artifact_dir.parent == workspace.runs.trial(trial).invocations_directory
     assert (artifact_dir / "extra_vars.json").is_file()
 

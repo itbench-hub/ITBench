@@ -5,9 +5,8 @@ from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
+from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation, AnsibleRunnerOrchestratorInvocation
 from itbench.cli.commands.configure.orchestrator import configure_orchestrator_command
-from itbench.run import ITBenchRun
 from itbench.workspace import workspace
 
 
@@ -21,6 +20,7 @@ def test_configure_orchestrator_success() -> None:
     assert "Orchestrator configured successfully" in result.output
     mock_run.assert_called_once()
     invocation = mock_run.call_args.args[0]
+    assert isinstance(invocation, AnsibleRunnerOrchestratorInvocation)
     assert invocation.playbook == "manage_orchestrator.yaml"
     assert invocation.tags == ("configure",)
     assert invocation.extra_vars == {}
@@ -28,11 +28,11 @@ def test_configure_orchestrator_success() -> None:
     assert mock_run.call_args.kwargs["verbose"] is False
 
 
-def test_configure_orchestrator_writes_extra_vars_into_the_default_trial() -> None:
+def test_configure_orchestrator_writes_extra_vars_into_the_orchestrator_workspace() -> None:
     with patch("ansible_runner.run", return_value=MagicMock(rc=0)) as mock_run:
         CliRunner().invoke(configure_orchestrator_command, ["--kubeconfig", "/kube.conf"])
 
-    invocations = workspace.runs.trial(ITBenchRun().trial()).invocations_directory
+    invocations = workspace.orchestrator.invocations_directory
     artifact_dir = Path(mock_run.call_args.kwargs["artifact_dir"])
     assert artifact_dir.parent == invocations
     assert (artifact_dir / "extra_vars.json").is_file()
