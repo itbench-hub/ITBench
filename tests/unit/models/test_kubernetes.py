@@ -5,6 +5,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from itbench.models.kubernetes import (
+    KUBERNETES_OBJECT_CLASSES,
     KubernetesGateway,
     KubernetesHorizontalPodAutoscaler,
     KubernetesNamespace,
@@ -125,3 +126,18 @@ def test_kubernetes_object_kind_enum_sync() -> None:
     }
     actual_kinds = {member.value for member in KubernetesObjectKind}
     assert actual_kinds == expected_kinds
+
+
+def test_kubernetes_object_classes_maps_every_kind_to_its_class() -> None:
+    assert {
+        "KubernetesGateway": KubernetesGateway,
+        "KubernetesHorizontalPodAutoscaler": KubernetesHorizontalPodAutoscaler,
+        "KubernetesNamespace": KubernetesNamespace,
+        "KubernetesSecret": KubernetesSecret,
+        "KubernetesService": KubernetesService,
+        "KubernetesWorkload": KubernetesWorkload,
+    } == KUBERNETES_OBJECT_CLASSES
+
+
+def test_kubernetes_object_classes_keys_match_object_kind_values() -> None:
+    assert set(KUBERNETES_OBJECT_CLASSES) == {member.value for member in KubernetesObjectKind}

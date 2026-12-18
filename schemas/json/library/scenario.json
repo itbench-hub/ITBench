@@ -1,5 +1,109 @@
 {
     "$defs": {
+        "Application": {
+            "additionalProperties": false,
+            "description": "An application enablement entry in a scenario.",
+            "properties": {
+                "enabled": {
+                    "default": true,
+                    "description": "Whether this application is enabled for the scenario.",
+                    "title": "Enabled",
+                    "type": "boolean"
+                },
+                "id": {
+                    "description": "Application slug identifier.",
+                    "title": "Id",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "id"
+            ],
+            "title": "Application",
+            "type": "object"
+        },
+        "Environment": {
+            "additionalProperties": false,
+            "description": "Environment definition for a scenario.",
+            "properties": {
+                "applications": {
+                    "description": "List of applications configured for the scenario.",
+                    "items": {
+                        "$ref": "#/$defs/Application"
+                    },
+                    "title": "Applications",
+                    "type": "array",
+                    "uniqueItems": true
+                },
+                "domains": {
+                    "description": "List of domains enabled for the scenario.",
+                    "items": {
+                        "$ref": "#/$defs/ITBenchDomain"
+                    },
+                    "title": "Domains",
+                    "type": "array",
+                    "uniqueItems": true
+                }
+            },
+            "title": "Environment",
+            "type": "object"
+        },
+        "Fault": {
+            "additionalProperties": false,
+            "description": "A group of fault injections with optional waiters.",
+            "properties": {
+                "injections": {
+                    "description": "One or more fault injections to apply together.",
+                    "items": {
+                        "$ref": "#/$defs/FaultInjection"
+                    },
+                    "title": "Injections",
+                    "type": "array"
+                },
+                "waitFor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/FaultWaiters"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Waiter steps to run before or after this fault block."
+                }
+            },
+            "required": [
+                "injections"
+            ],
+            "title": "Fault",
+            "type": "object"
+        },
+        "FaultInjection": {
+            "additionalProperties": false,
+            "description": "A single fault injection within a fault block.",
+            "properties": {
+                "id": {
+                    "description": "Fault slug identifier.",
+                    "title": "Id",
+                    "type": "string"
+                },
+                "targets": {
+                    "description": "Runtime targets for this injection. Overrides the template targets defined in the fault catalog entry. Leave empty only for targetless faults.",
+                    "items": {
+                        "$ref": "#/$defs/FaultTarget"
+                    },
+                    "title": "Targets",
+                    "type": "array",
+                    "uniqueItems": true
+                }
+            },
+            "required": [
+                "id"
+            ],
+            "title": "FaultInjection",
+            "type": "object"
+        },
         "FaultTarget": {
             "additionalProperties": false,
             "description": "A concrete Kubernetes object target for a scenario fault injection.",
@@ -47,6 +151,102 @@
             ],
             "title": "FaultTarget",
             "type": "object"
+        },
+        "FaultWaiters": {
+            "additionalProperties": false,
+            "description": "Pre- and post-injection waiter steps for a fault block.",
+            "properties": {
+                "postInjection": {
+                    "description": "Waiters to run after fault injection.",
+                    "items": {
+                        "discriminator": {
+                            "mapping": {
+                                "delete-workload-pods": "#/$defs/WaiterDeleteWorkloadPods",
+                                "pause-execution": "#/$defs/WaiterPauseExecution",
+                                "restart-kubernetes-workload": "#/$defs/WaiterRestartKubernetesWorkload",
+                                "scale-kubernetes-workload": "#/$defs/WaiterScaleKubernetesWorkload",
+                                "unassign-workload-container-resource-limits": "#/$defs/WaiterUnassignWorkloadContainerResourceLimits"
+                            },
+                            "propertyName": "id"
+                        },
+                        "oneOf": [
+                            {
+                                "$ref": "#/$defs/WaiterDeleteWorkloadPods"
+                            },
+                            {
+                                "$ref": "#/$defs/WaiterPauseExecution"
+                            },
+                            {
+                                "$ref": "#/$defs/WaiterRestartKubernetesWorkload"
+                            },
+                            {
+                                "$ref": "#/$defs/WaiterScaleKubernetesWorkload"
+                            },
+                            {
+                                "$ref": "#/$defs/WaiterUnassignWorkloadContainerResourceLimits"
+                            }
+                        ]
+                    },
+                    "title": "Postinjection",
+                    "type": "array"
+                },
+                "preInjection": {
+                    "description": "Waiters to run before fault injection.",
+                    "items": {
+                        "discriminator": {
+                            "mapping": {
+                                "delete-workload-pods": "#/$defs/WaiterDeleteWorkloadPods",
+                                "pause-execution": "#/$defs/WaiterPauseExecution",
+                                "restart-kubernetes-workload": "#/$defs/WaiterRestartKubernetesWorkload",
+                                "scale-kubernetes-workload": "#/$defs/WaiterScaleKubernetesWorkload",
+                                "unassign-workload-container-resource-limits": "#/$defs/WaiterUnassignWorkloadContainerResourceLimits"
+                            },
+                            "propertyName": "id"
+                        },
+                        "oneOf": [
+                            {
+                                "$ref": "#/$defs/WaiterDeleteWorkloadPods"
+                            },
+                            {
+                                "$ref": "#/$defs/WaiterPauseExecution"
+                            },
+                            {
+                                "$ref": "#/$defs/WaiterRestartKubernetesWorkload"
+                            },
+                            {
+                                "$ref": "#/$defs/WaiterScaleKubernetesWorkload"
+                            },
+                            {
+                                "$ref": "#/$defs/WaiterUnassignWorkloadContainerResourceLimits"
+                            }
+                        ]
+                    },
+                    "title": "Preinjection",
+                    "type": "array"
+                }
+            },
+            "title": "FaultWaiters",
+            "type": "object"
+        },
+        "ITBenchDomain": {
+            "description": "Supported domains for scenario configurations.",
+            "enum": [
+                "ciso",
+                "finops",
+                "sre"
+            ],
+            "title": "ITBenchDomain",
+            "type": "string"
+        },
+        "ITBenchPlatform": {
+            "description": "Supported platforms for ITBench applications, faults, and waiters.",
+            "enum": [
+                "Kubernetes",
+                "Localhost",
+                "OpenShift"
+            ],
+            "title": "ITBenchPlatform",
+            "type": "string"
         },
         "KubernetesGateway": {
             "additionalProperties": false,
@@ -268,206 +468,6 @@
             "title": "KubernetesWorkload",
             "type": "object"
         },
-        "Platform": {
-            "description": "Supported platforms for ITBench applications, faults, and waiters.",
-            "enum": [
-                "Kubernetes",
-                "Localhost",
-                "OpenShift"
-            ],
-            "title": "Platform",
-            "type": "string"
-        },
-        "ScenarioApplication": {
-            "additionalProperties": false,
-            "description": "An application enablement entry in a scenario.",
-            "properties": {
-                "enabled": {
-                    "default": true,
-                    "description": "Whether this application is enabled for the scenario.",
-                    "title": "Enabled",
-                    "type": "boolean"
-                },
-                "id": {
-                    "description": "Application slug identifier.",
-                    "title": "Id",
-                    "type": "string"
-                }
-            },
-            "required": [
-                "id"
-            ],
-            "title": "ScenarioApplication",
-            "type": "object"
-        },
-        "ScenarioDomain": {
-            "description": "Supported domains for scenario configurations.",
-            "enum": [
-                "ciso",
-                "finops",
-                "sre"
-            ],
-            "title": "ScenarioDomain",
-            "type": "string"
-        },
-        "ScenarioEnvironment": {
-            "additionalProperties": false,
-            "description": "Environment definition for a scenario.",
-            "properties": {
-                "applications": {
-                    "description": "List of applications configured for the scenario.",
-                    "items": {
-                        "$ref": "#/$defs/ScenarioApplication"
-                    },
-                    "title": "Applications",
-                    "type": "array",
-                    "uniqueItems": true
-                },
-                "domains": {
-                    "description": "List of domains enabled for the scenario.",
-                    "items": {
-                        "$ref": "#/$defs/ScenarioDomain"
-                    },
-                    "title": "Domains",
-                    "type": "array",
-                    "uniqueItems": true
-                }
-            },
-            "title": "ScenarioEnvironment",
-            "type": "object"
-        },
-        "ScenarioFault": {
-            "additionalProperties": false,
-            "description": "A group of fault injections with optional waiters.",
-            "properties": {
-                "injections": {
-                    "description": "One or more fault injections to apply together.",
-                    "items": {
-                        "$ref": "#/$defs/ScenarioFaultInjection"
-                    },
-                    "title": "Injections",
-                    "type": "array"
-                },
-                "waitFor": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/$defs/ScenarioInjectionWaiter"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "default": null,
-                    "description": "Waiter steps to run before or after this fault block."
-                }
-            },
-            "required": [
-                "injections"
-            ],
-            "title": "ScenarioFault",
-            "type": "object"
-        },
-        "ScenarioFaultInjection": {
-            "additionalProperties": false,
-            "description": "A single fault injection within a fault block.",
-            "properties": {
-                "id": {
-                    "description": "Fault slug identifier.",
-                    "title": "Id",
-                    "type": "string"
-                },
-                "targets": {
-                    "description": "Runtime targets for this injection. Overrides the template targets defined in the fault catalog entry. Leave empty only for targetless faults.",
-                    "items": {
-                        "$ref": "#/$defs/FaultTarget"
-                    },
-                    "title": "Targets",
-                    "type": "array",
-                    "uniqueItems": true
-                }
-            },
-            "required": [
-                "id"
-            ],
-            "title": "ScenarioFaultInjection",
-            "type": "object"
-        },
-        "ScenarioInjectionWaiter": {
-            "additionalProperties": false,
-            "description": "Pre- and post-injection waiter steps for a fault block.",
-            "properties": {
-                "postInjection": {
-                    "description": "Waiters to run after fault injection.",
-                    "items": {
-                        "discriminator": {
-                            "mapping": {
-                                "delete-workload-pods": "#/$defs/WaiterDeleteWorkloadPods",
-                                "pause-execution": "#/$defs/WaiterPauseExecution",
-                                "restart-kubernetes-workload": "#/$defs/WaiterRestartKubernetesWorkload",
-                                "scale-kubernetes-workload": "#/$defs/WaiterScaleKubernetesWorkload",
-                                "unassign-workload-container-resource-limits": "#/$defs/WaiterUnassignWorkloadContainerResourceLimits"
-                            },
-                            "propertyName": "id"
-                        },
-                        "oneOf": [
-                            {
-                                "$ref": "#/$defs/WaiterDeleteWorkloadPods"
-                            },
-                            {
-                                "$ref": "#/$defs/WaiterPauseExecution"
-                            },
-                            {
-                                "$ref": "#/$defs/WaiterRestartKubernetesWorkload"
-                            },
-                            {
-                                "$ref": "#/$defs/WaiterScaleKubernetesWorkload"
-                            },
-                            {
-                                "$ref": "#/$defs/WaiterUnassignWorkloadContainerResourceLimits"
-                            }
-                        ]
-                    },
-                    "title": "Postinjection",
-                    "type": "array"
-                },
-                "preInjection": {
-                    "description": "Waiters to run before fault injection.",
-                    "items": {
-                        "discriminator": {
-                            "mapping": {
-                                "delete-workload-pods": "#/$defs/WaiterDeleteWorkloadPods",
-                                "pause-execution": "#/$defs/WaiterPauseExecution",
-                                "restart-kubernetes-workload": "#/$defs/WaiterRestartKubernetesWorkload",
-                                "scale-kubernetes-workload": "#/$defs/WaiterScaleKubernetesWorkload",
-                                "unassign-workload-container-resource-limits": "#/$defs/WaiterUnassignWorkloadContainerResourceLimits"
-                            },
-                            "propertyName": "id"
-                        },
-                        "oneOf": [
-                            {
-                                "$ref": "#/$defs/WaiterDeleteWorkloadPods"
-                            },
-                            {
-                                "$ref": "#/$defs/WaiterPauseExecution"
-                            },
-                            {
-                                "$ref": "#/$defs/WaiterRestartKubernetesWorkload"
-                            },
-                            {
-                                "$ref": "#/$defs/WaiterScaleKubernetesWorkload"
-                            },
-                            {
-                                "$ref": "#/$defs/WaiterUnassignWorkloadContainerResourceLimits"
-                            }
-                        ]
-                    },
-                    "title": "Preinjection",
-                    "type": "array"
-                }
-            },
-            "title": "ScenarioInjectionWaiter",
-            "type": "object"
-        },
         "WaiterDeleteWorkloadPods": {
             "additionalProperties": false,
             "description": "Waiter that deletes all pods associated with a Kubernetes workload.",
@@ -512,7 +512,7 @@
                     ],
                     "description": "Target platforms this waiter applies to.",
                     "items": {
-                        "$ref": "#/$defs/Platform"
+                        "$ref": "#/$defs/ITBenchPlatform"
                     },
                     "title": "Platforms",
                     "type": "array",
@@ -572,7 +572,7 @@
                     ],
                     "description": "Target platforms this waiter applies to.",
                     "items": {
-                        "$ref": "#/$defs/Platform"
+                        "$ref": "#/$defs/ITBenchPlatform"
                     },
                     "title": "Platforms",
                     "type": "array",
@@ -633,7 +633,7 @@
                     ],
                     "description": "Target platforms this waiter applies to.",
                     "items": {
-                        "$ref": "#/$defs/Platform"
+                        "$ref": "#/$defs/ITBenchPlatform"
                     },
                     "title": "Platforms",
                     "type": "array",
@@ -694,7 +694,7 @@
                     ],
                     "description": "Target platforms this waiter applies to.",
                     "items": {
-                        "$ref": "#/$defs/Platform"
+                        "$ref": "#/$defs/ITBenchPlatform"
                     },
                     "title": "Platforms",
                     "type": "array",
@@ -767,7 +767,7 @@
                     ],
                     "description": "Target platforms this waiter applies to.",
                     "items": {
-                        "$ref": "#/$defs/Platform"
+                        "$ref": "#/$defs/ITBenchPlatform"
                     },
                     "title": "Platforms",
                     "type": "array",
@@ -791,13 +791,13 @@
     "description": "A complete benchmark scenario definition.",
     "properties": {
         "environment": {
-            "$ref": "#/$defs/ScenarioEnvironment",
+            "$ref": "#/$defs/Environment",
             "description": "Environment configuration for the scenario."
         },
         "faults": {
             "description": "Ordered list of fault blocks to inject.",
             "items": {
-                "$ref": "#/$defs/ScenarioFault"
+                "$ref": "#/$defs/Fault"
             },
             "title": "Faults",
             "type": "array"
@@ -807,6 +807,6 @@
         "environment",
         "faults"
     ],
-    "title": "Scenario",
+    "title": "ITBenchLibraryScenarioEntry",
     "type": "object"
 }

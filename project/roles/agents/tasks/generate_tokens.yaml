@@ -1,0 +1,42 @@
+---
+- name: Retrieve agent Service Accounts
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: ServiceAccount
+    namespace: "{{ itbench_namespaces.agents }}"
+    label_selectors:
+      - "itbench.io/ansible-role=agents"
+      - "itbench.io/layer=ai-integration"
+  register: agents_service_accounts
+
+- name: Remove stale Service Account tokens
+  ansible.builtin.file:
+    path: "{{ [itbench_trial_workspace_directory.artifacts, _file_name] | ansible.builtin.path_join }}"
+    state: absent
+  loop: "{{ agents_service_accounts.resources }}"
+  loop_control:
+    label: serviceaccount/{{ service_account.metadata.name }}
+    loop_var: service_account
+  vars:
+    _file_name: agent-{{ service_account.metadata.labels["itbench.io/agent-mission"] }}-token
+
+- name: Generate Service Account tokens
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ [role_path, 'files', 'kubernetes', 'generate_token.py'] | ansible.builtin.path_join }}"
+      - "{{ service_account.metadata.name }}"
+      - "{{ service_account.metadata.namespace }}"
+      - "{{ [10, _duration] | ansible.builtin.max }}"
+      - "{{ [itbench_trial_workspace_directory.artifacts, _file_name] | ansible.builtin.path_join }}"
+  changed_when:
+    - true
+  loop: "{{ agents_service_accounts.resources }}"
+  loop_control:
+    label: serviceaccount/{{ service_account.metadata.name }}
+    loop_var: service_account
+  no_log: true
+  vars:
+    _mission: "{{ service_account.metadata.labels['itbench.io/agent-mission'] | ansible.builtin.default('diagnosis') }}"
+    _duration: "{{ agents_diagnosis_duration if _mission == 'diagnosis' else agents_remediation_duration }}"
+    _file_name: agent-{{ _mission }}-token

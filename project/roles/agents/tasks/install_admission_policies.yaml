@@ -243,32 +243,6 @@
         loop_var: application_namespace
       register: agents_injectable_pods
 
-    - name: Set snapshot images for fault injectable application namespaces
-      ansible.builtin.set_fact:
-        agents_snapshot_images: >-
-          {{
-            (
-              agents_injectable_pods.results
-              | map(attribute='resources')
-              | flatten
-              | map(attribute='spec.containers', default=[])
-              | flatten
-              | map(attribute='image', default='')
-              | list
-              +
-              agents_injectable_pods.results
-              | map(attribute='resources')
-              | flatten
-              | map(attribute='spec.initContainers', default=[])
-              | flatten
-              | map(attribute='image', default='')
-              | list
-            )
-            | reject('equalto', '')
-            | unique
-            | sort
-          }}
-
     # Only images that were in use in the inject namespaces before fault injection, or that are already on the object, may be set.
     # No ConfigMap or an empty list denies every image change (`parameterNotFoundAction: Deny`).
     # The message is fixed on purpose: it must never print the list, because that would reveal the original image.
@@ -278,8 +252,7 @@
           apiVersion: v1
           kind: ConfigMap
           data:
-            images: >-
-              {{ agents_snapshot_images | ansible.builtin.join("\n") }}
+            images: "{{ _images | ansible.builtin.join('\n') }}"
           metadata:
             labels:
               "itbench.io/ansible-role": agents
@@ -287,6 +260,33 @@
             name: itbench-agent-images
             namespace: "{{ itbench_namespaces.mcp_servers }}"
         state: present
+      vars:
+        _images: >-
+          {{
+            (
+              (
+                agents_injectable_pods.results |
+                map(attribute="resources") |
+                ansible.builtin.flatten |
+                map(attribute="spec.containers", default=[]) |
+                ansible.builtin.flatten |
+                map(attribute="image", default="") |
+                ansible.builtin.list
+              ) +
+              (
+                agents_injectable_pods.results |
+                map(attribute="resources") |
+                ansible.builtin.flatten |
+                map(attribute="spec.initContainers", default=[]) |
+                ansible.builtin.flatten |
+                map(attribute="image", default="") |
+                ansible.builtin.list
+              )
+            ) |
+            ansible.builtin.reject("equalto", "") |
+            ansible.builtin.unique |
+            ansible.builtin.sort
+          }}
 
     - name: Create ValidatingAdmissionPolicy restricting agent container images to the allowlist
       kubernetes.core.k8s:

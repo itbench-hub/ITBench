@@ -4,6 +4,13 @@
     faults_start: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
   no_log: true
 
+- name: Create randomizer seed for injections
+  ansible.builtin.set_fact:
+    faults_random_injection_seed: "{{ now(utc=true).timestamp() | ansible.builtin.int }}"
+  no_log: true
+  when:
+    - faults_random_injection_seed is ansible.builtin.undefined
+
 - name: Create temporary directory for the injection record
   ansible.builtin.tempfile:
     prefix: injections-
@@ -32,7 +39,10 @@
       vars:
         _contents:
           ended: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
-          injections: "{{ faults_injection_tasks | ansible.builtin.length }}"
+          injections:
+            count: "{{ faults_injection_tasks | ansible.builtin.length }}"
+            random:
+              seed: "{{ faults_random_injection_seed }}"
           started: "{{ faults_start }}"
 
     - name: Copy injection records into localhost storage

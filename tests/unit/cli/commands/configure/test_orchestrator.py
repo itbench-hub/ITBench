@@ -3,49 +3,49 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from click.testing import CliRunner
 
+from itbench.ansible import AnsibleRunnerInvocation, AnsibleRunnerInvocationError, AnsibleRunnerOrchestratorInvocation
 from itbench.cli.commands.configure.orchestrator import configure_orchestrator_command
-from itbench.utils.runner import PlaybookError
-
-
-@pytest.fixture(autouse=True)
-def _run_in_tmp_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the ``.itbench/runs`` artifacts written by the command out of the working tree."""
-    monkeypatch.chdir(tmp_path)
+from itbench.workspace import workspace
 
 
 def test_configure_orchestrator_success() -> None:
     runner = CliRunner()
 
-    with patch("itbench.cli.playbook.run_playbook") as mock_run:
-        mock_run.return_value = MagicMock()
-
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
         result = runner.invoke(configure_orchestrator_command, ["--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
     assert "Orchestrator configured successfully" in result.output
     mock_run.assert_called_once()
-    kwargs = mock_run.call_args.kwargs
-    assert kwargs["playbook"] == "manage_orchestrator.yaml"
-    assert kwargs["tags"] == ["configure"]
-    assert kwargs["extra_vars"] == {}
-    assert kwargs["kubeconfig"] == "/kube.conf"
-    assert kwargs["verbose"] is False
+    invocation = mock_run.call_args.args[0]
+    assert isinstance(invocation, AnsibleRunnerOrchestratorInvocation)
+    assert invocation.playbook == "manage_orchestrator.yaml"
+    assert invocation.tags == ("configure",)
+    assert invocation.extra_vars == {}
+    assert invocation.kubeconfig == "/kube.conf"
+    assert mock_run.call_args.kwargs["verbose"] is False
+
+
+def test_configure_orchestrator_writes_extra_vars_into_the_orchestrator_workspace() -> None:
+    with patch("ansible_runner.run", return_value=MagicMock(rc=0)) as mock_run:
+        CliRunner().invoke(configure_orchestrator_command, ["--kubeconfig", "/kube.conf"])
+
+    invocations = workspace.orchestrator.invocations_directory
+    artifact_dir = Path(mock_run.call_args.kwargs["artifact_dir"])
+    assert artifact_dir.parent == invocations
+    assert (artifact_dir / "extra_vars.json").is_file()
 
 
 def test_configure_orchestrator_uses_kubeconfig_environment_variable() -> None:
     runner = CliRunner()
 
-    with patch("itbench.cli.playbook.run_playbook") as mock_run:
-        mock_run.return_value = MagicMock()
-
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
         result = runner.invoke(configure_orchestrator_command, [], env={"KUBECONFIG": "/env.conf"})
 
     assert result.exit_code == 0
-    assert mock_run.call_args.kwargs["kubeconfig"] == "/env.conf"
+    assert mock_run.call_args.args[0].kubeconfig == "/env.conf"
 
 
 def test_configure_orchestrator_requires_a_kubeconfig() -> None:
@@ -57,9 +57,7 @@ def test_configure_orchestrator_requires_a_kubeconfig() -> None:
 def test_configure_orchestrator_verbose_streams_ansible_output() -> None:
     runner = CliRunner()
 
-    with patch("itbench.cli.playbook.run_playbook") as mock_run:
-        mock_run.return_value = MagicMock()
-
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
         result = runner.invoke(configure_orchestrator_command, ["-v", "--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 0
@@ -68,9 +66,9 @@ def test_configure_orchestrator_verbose_streams_ansible_output() -> None:
 
 def test_configure_orchestrator_playbook_failure_shows_ansible_output(tmp_path: Path) -> None:
     runner = CliRunner()
-    error = PlaybookError("manage_orchestrator.yaml", 2, tmp_path, output="TASK [boom] fatal")
+    error = AnsibleRunnerInvocationError("manage_orchestrator.yaml", 2, tmp_path, output="TASK [boom] fatal")
 
-    with patch("itbench.cli.playbook.run_playbook", side_effect=error):
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
         result = runner.invoke(configure_orchestrator_command, ["--kubeconfig", "/kube.conf"])
 
     assert result.exit_code == 1

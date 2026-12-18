@@ -1,6 +1,6 @@
 {
     "$defs": {
-        "FaultConvertedStatus": {
+        "ConvertedStatus": {
             "additionalProperties": false,
             "description": "Conversion metadata for a fault that has been converted into a waiter.",
             "properties": {
@@ -19,113 +19,18 @@
                 "id",
                 "version"
             ],
-            "title": "FaultConvertedStatus",
+            "title": "ConvertedStatus",
             "type": "object"
         },
-        "FaultRetiredStatus": {
-            "additionalProperties": false,
-            "description": "Retirement metadata for a fault that has been removed from the active catalog.",
-            "properties": {
-                "reason": {
-                    "anyOf": [
-                        {
-                            "type": "string"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "default": null,
-                    "description": "Reason the fault was retired.",
-                    "title": "Reason"
-                },
-                "version": {
-                    "description": "ITBench version in which the fault was retired.",
-                    "title": "Version",
-                    "type": "string"
-                }
-            },
-            "required": [
-                "version"
-            ],
-            "title": "FaultRetiredStatus",
-            "type": "object"
-        },
-        "FaultSignals": {
-            "additionalProperties": false,
-            "description": "Signals a fault causes, grouped by where they are observed.",
-            "properties": {
-                "kubernetes": {
-                    "$ref": "#/$defs/KubernetesSignals"
-                },
-                "prometheus": {
-                    "$ref": "#/$defs/PrometheusSignals"
-                }
-            },
-            "title": "FaultSignals",
-            "type": "object"
-        },
-        "FaultStatus": {
-            "additionalProperties": false,
-            "description": "Lifecycle status for a fault.",
-            "properties": {
-                "converted": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/$defs/FaultConvertedStatus"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "default": null,
-                    "description": "Conversion metadata, present only if the fault has been converted to a waiter."
-                },
-                "retired": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/$defs/FaultRetiredStatus"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "default": null,
-                    "description": "Retirement metadata, present only if the fault has been retired."
-                }
-            },
-            "title": "FaultStatus",
-            "type": "object"
-        },
-        "FaultTags": {
-            "description": "Categories/tags for faults.",
+        "ITBenchPlatform": {
+            "description": "Supported platforms for ITBench applications, faults, and waiters.",
             "enum": [
-                "Authentication",
-                "Code",
-                "Deployment",
-                "Networking",
-                "Performance"
+                "Kubernetes",
+                "Localhost",
+                "OpenShift"
             ],
-            "title": "FaultTags",
+            "title": "ITBenchPlatform",
             "type": "string"
-        },
-        "FaultTargetReference": {
-            "additionalProperties": false,
-            "description": "A type reference declaring what kind of Kubernetes object a fault targets.\n\nUses the model class name rather than a full object instance \u2014 the concrete\nobject is supplied in the scenario injection's ``targets`` list.",
-            "properties": {
-                "kubernetes": {
-                    "$ref": "#/$defs/KubernetesObjectKind",
-                    "description": "Name of the Kubernetes object model this fault targets (e.g. KubernetesWorkload, KubernetesService).",
-                    "enum": [
-                        "KubernetesWorkload"
-                    ]
-                }
-            },
-            "required": [
-                "kubernetes"
-            ],
-            "title": "FaultTargetReference",
-            "type": "object"
         },
         "KubernetesObjectKind": {
             "description": "Supported Kubernetes object model class names for target references.",
@@ -243,16 +148,6 @@
             "title": "KyvernoPolicyReportStatus",
             "type": "string"
         },
-        "Platform": {
-            "description": "Supported platforms for ITBench applications, faults, and waiters.",
-            "enum": [
-                "Kubernetes",
-                "Localhost",
-                "OpenShift"
-            ],
-            "title": "Platform",
-            "type": "string"
-        },
         "PrometheusAlertNames": {
             "description": "Alerts associated with a fault.",
             "enum": [
@@ -313,6 +208,111 @@
             },
             "title": "PrometheusSignals",
             "type": "object"
+        },
+        "RetiredStatus": {
+            "additionalProperties": false,
+            "description": "Retirement metadata for a fault that has been removed from the active catalog.",
+            "properties": {
+                "reason": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Reason the fault was retired.",
+                    "title": "Reason"
+                },
+                "version": {
+                    "description": "ITBench version in which the fault was retired.",
+                    "title": "Version",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "version"
+            ],
+            "title": "RetiredStatus",
+            "type": "object"
+        },
+        "Signals": {
+            "additionalProperties": false,
+            "description": "Signals a fault causes, grouped by where they are observed.",
+            "properties": {
+                "kubernetes": {
+                    "$ref": "#/$defs/KubernetesSignals"
+                },
+                "prometheus": {
+                    "$ref": "#/$defs/PrometheusSignals"
+                }
+            },
+            "title": "Signals",
+            "type": "object"
+        },
+        "Status": {
+            "additionalProperties": false,
+            "description": "Lifecycle status for a fault.",
+            "properties": {
+                "converted": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ConvertedStatus"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Conversion metadata, present only if the fault has been converted to a waiter."
+                },
+                "retired": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/RetiredStatus"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Retirement metadata, present only if the fault has been retired."
+                }
+            },
+            "title": "Status",
+            "type": "object"
+        },
+        "Tags": {
+            "description": "Categories/tags for faults.",
+            "enum": [
+                "Authentication",
+                "Code",
+                "Deployment",
+                "Networking",
+                "Performance"
+            ],
+            "title": "Tags",
+            "type": "string"
+        },
+        "TargetReference": {
+            "additionalProperties": false,
+            "description": "A type reference declaring what kind of Kubernetes object a fault targets.\n\nUses the model class name rather than a full object instance \u2014 the concrete\nobject is supplied in the scenario injection's ``targets`` list.",
+            "properties": {
+                "kubernetes": {
+                    "$ref": "#/$defs/KubernetesObjectKind",
+                    "description": "Name of the Kubernetes object model this fault targets (e.g. KubernetesWorkload, KubernetesService).",
+                    "enum": [
+                        "KubernetesWorkload"
+                    ]
+                }
+            },
+            "required": [
+                "kubernetes"
+            ],
+            "title": "TargetReference",
+            "type": "object"
         }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -335,7 +335,7 @@
             "type": "string"
         },
         "platform": {
-            "$ref": "#/$defs/Platform",
+            "$ref": "#/$defs/ITBenchPlatform",
             "description": "Target platform."
         },
         "resources": {
@@ -348,13 +348,13 @@
             "uniqueItems": true
         },
         "signals": {
-            "$ref": "#/$defs/FaultSignals",
+            "$ref": "#/$defs/Signals",
             "description": "Signals this fault causes, such as Prometheus alerts or policy report results."
         },
         "status": {
             "anyOf": [
                 {
-                    "$ref": "#/$defs/FaultStatus"
+                    "$ref": "#/$defs/Status"
                 },
                 {
                     "type": "null"
@@ -366,7 +366,7 @@
         "tags": {
             "description": "Tags categorizing the fault.",
             "items": {
-                "$ref": "#/$defs/FaultTags"
+                "$ref": "#/$defs/Tags"
             },
             "title": "Tags",
             "type": "array",
@@ -375,7 +375,7 @@
         "targets": {
             "description": "Kubernetes object types this fault targets, by model class name. Scenario injections must supply a matching concrete object in their own targets list.",
             "items": {
-                "$ref": "#/$defs/FaultTargetReference"
+                "$ref": "#/$defs/TargetReference"
             },
             "title": "Targets",
             "type": "array",

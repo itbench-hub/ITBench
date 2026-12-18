@@ -1,20 +1,6 @@
 {
     "$defs": {
-        "FaultSignals": {
-            "additionalProperties": false,
-            "description": "Signals a fault causes, grouped by where they are observed.",
-            "properties": {
-                "kubernetes": {
-                    "$ref": "#/$defs/KubernetesSignals"
-                },
-                "prometheus": {
-                    "$ref": "#/$defs/PrometheusSignals"
-                }
-            },
-            "title": "FaultSignals",
-            "type": "object"
-        },
-        "GroundTruthChange": {
+        "Change": {
             "additionalProperties": false,
             "description": "The difference of one field of an object over the fault window.\n\nFor a Secret, the values of ``data`` are the salted digests the topology recorder stores, never the secret values.",
             "properties": {
@@ -29,7 +15,7 @@
                     "description": "Value before the injection. Null when the field was added."
                 },
                 "operation": {
-                    "$ref": "#/$defs/GroundTruthChangeOperation",
+                    "$ref": "#/$defs/ChangeOperation",
                     "description": "Whether the field was added, changed or removed."
                 },
                 "path": {
@@ -42,48 +28,48 @@
                 "path",
                 "operation"
             ],
-            "title": "GroundTruthChange",
+            "title": "Change",
             "type": "object"
         },
-        "GroundTruthChangeOperation": {
+        "ChangeOperation": {
             "description": "How a single field differs between the state before the injection and the state at the end of its window.",
             "enum": [
                 "added",
                 "changed",
                 "removed"
             ],
-            "title": "GroundTruthChangeOperation",
+            "title": "ChangeOperation",
             "type": "string"
         },
-        "GroundTruthEntities": {
+        "Entities": {
             "additionalProperties": false,
             "description": "Entities of an injection, grouped by their relationship to the fault.",
             "properties": {
                 "deployed": {
-                    "$ref": "#/$defs/GroundTruthEntityGroup",
+                    "$ref": "#/$defs/EntityGroup",
                     "description": "Objects created during the fault window that the injection record does not name and that no controller owns, such as a debug pod. Neither a fix nor a violation. The recorded rows do not say who created them."
                 },
                 "faulted": {
-                    "$ref": "#/$defs/GroundTruthFaultedEntityGroup",
+                    "$ref": "#/$defs/FaultedEntityGroup",
                     "description": "Entities the fault acts on directly, including objects it creates. Empty if unfinished."
                 },
                 "impacted": {
-                    "$ref": "#/$defs/GroundTruthEntityGroup",
+                    "$ref": "#/$defs/EntityGroup",
                     "description": "Entities affected by cascade from the faulted ones."
                 },
                 "unchanged": {
-                    "$ref": "#/$defs/GroundTruthUnchangedEntityGroup",
+                    "$ref": "#/$defs/UnchangedEntityGroup",
                     "description": "Entities that must stay unchanged."
                 },
                 "waited": {
-                    "$ref": "#/$defs/GroundTruthEntityGroup",
+                    "$ref": "#/$defs/EntityGroup",
                     "description": "Objects the waiters of the fault group acted on, such as a workload that is scaled down and up again. Neither a fix nor a violation, so they are not listed under `unchanged`."
                 }
             },
-            "title": "GroundTruthEntities",
+            "title": "Entities",
             "type": "object"
         },
-        "GroundTruthEntityGroup": {
+        "EntityGroup": {
             "additionalProperties": false,
             "description": "Entities of one relationship to the fault, grouped by entity type.",
             "properties": {
@@ -97,10 +83,10 @@
                     "uniqueItems": true
                 }
             },
-            "title": "GroundTruthEntityGroup",
+            "title": "EntityGroup",
             "type": "object"
         },
-        "GroundTruthFault": {
+        "Fault": {
             "additionalProperties": false,
             "description": "The fault an injection applied, as written in the injection record.",
             "properties": {
@@ -125,32 +111,32 @@
                 "id",
                 "index"
             ],
-            "title": "GroundTruthFault",
+            "title": "Fault",
             "type": "object"
         },
-        "GroundTruthFaultedEntityGroup": {
+        "FaultedEntityGroup": {
             "additionalProperties": false,
             "description": "Entities the injection acted on, with the changes of each.",
             "properties": {
                 "kubernetes": {
                     "description": "Kubernetes objects the injection created, modified or deleted.",
                     "items": {
-                        "$ref": "#/$defs/GroundTruthFaultedKubernetesObject"
+                        "$ref": "#/$defs/FaultedKubernetesObject"
                     },
                     "title": "Kubernetes",
                     "type": "array",
                     "uniqueItems": true
                 }
             },
-            "title": "GroundTruthFaultedEntityGroup",
+            "title": "FaultedEntityGroup",
             "type": "object"
         },
-        "GroundTruthFaultedKubernetesObject": {
+        "FaultedKubernetesObject": {
             "additionalProperties": false,
             "description": "A Kubernetes object an injection created, modified or deleted.",
             "properties": {
                 "action": {
-                    "$ref": "#/$defs/GroundTruthObjectAction",
+                    "$ref": "#/$defs/ObjectAction",
                     "description": "What the injection did to the object, from the injection record."
                 },
                 "apiVersion": {
@@ -162,7 +148,7 @@
                 "changes": {
                     "description": "Injected changes: the field-level differences over the fault window that the recorded `paths` name. Empty when the topology holds no rows to compare, or when the injection undid itself.",
                     "items": {
-                        "$ref": "#/$defs/GroundTruthChange"
+                        "$ref": "#/$defs/Change"
                     },
                     "title": "Changes",
                     "type": "array"
@@ -193,7 +179,7 @@
                 "observed_changes": {
                     "description": "Differences over the fault window that the recorded `paths` do not name, such as `status` and the defaults a controller sets.",
                     "items": {
-                        "$ref": "#/$defs/GroundTruthChange"
+                        "$ref": "#/$defs/Change"
                     },
                     "title": "Observed Changes",
                     "type": "array"
@@ -226,7 +212,7 @@
                 "action",
                 "root_cause"
             ],
-            "title": "GroundTruthFaultedKubernetesObject",
+            "title": "FaultedKubernetesObject",
             "type": "object"
         },
         "GroundTruthField": {
@@ -250,7 +236,17 @@
             "title": "GroundTruthField",
             "type": "object"
         },
-        "GroundTruthInjection": {
+        "ITBenchDomain": {
+            "description": "Supported domains for scenario configurations.",
+            "enum": [
+                "ciso",
+                "finops",
+                "sre"
+            ],
+            "title": "ITBenchDomain",
+            "type": "string"
+        },
+        "Injection": {
             "additionalProperties": false,
             "description": "Ground truth of one injection.",
             "properties": {
@@ -269,11 +265,11 @@
                     "title": "Ended"
                 },
                 "entities": {
-                    "$ref": "#/$defs/GroundTruthEntities",
+                    "$ref": "#/$defs/Entities",
                     "description": "Entities involved in the fault, grouped by their relationship to it."
                 },
                 "fault": {
-                    "$ref": "#/$defs/GroundTruthFault",
+                    "$ref": "#/$defs/Fault",
                     "description": "Fault the injection applied."
                 },
                 "finished": {
@@ -282,13 +278,13 @@
                     "type": "boolean"
                 },
                 "signals": {
-                    "$ref": "#/$defs/FaultSignals",
+                    "$ref": "#/$defs/Signals",
                     "description": "Signals expected while the fault is active, collected from the fault."
                 },
                 "solutions": {
                     "description": "Alternative ways to fix the injection. Empty when the records do not allow deriving one.",
                     "items": {
-                        "$ref": "#/$defs/GroundTruthSolution"
+                        "$ref": "#/$defs/Solution"
                     },
                     "title": "Solutions",
                     "type": "array"
@@ -305,241 +301,7 @@
                 "finished",
                 "started"
             ],
-            "title": "GroundTruthInjection",
-            "type": "object"
-        },
-        "GroundTruthObjectAction": {
-            "description": "What an injection did to an object, as written in the injection record.",
-            "enum": [
-                "created",
-                "modified",
-                "deleted"
-            ],
-            "title": "GroundTruthObjectAction",
-            "type": "string"
-        },
-        "GroundTruthSolution": {
-            "additionalProperties": false,
-            "description": "One way to fix an injection. Several solutions of an injection are alternatives.",
-            "properties": {
-                "domains": {
-                    "description": "Domains the solution is accepted in. Empty means any domain.",
-                    "items": {
-                        "$ref": "#/$defs/ScenarioDomain"
-                    },
-                    "title": "Domains",
-                    "type": "array",
-                    "uniqueItems": true
-                },
-                "id": {
-                    "description": "Identifier of the solution within the injection.",
-                    "title": "Id",
-                    "type": "string"
-                },
-                "rating": {
-                    "$ref": "#/$defs/GroundTruthSolutionRating",
-                    "description": "preferred: what an operator would do first. nonpreferred: accepted, but not what an operator would do first, such as deleting a created object."
-                },
-                "steps": {
-                    "description": "Steps in the order they are done. A solution is complete when all of them are done.",
-                    "items": {
-                        "$ref": "#/$defs/GroundTruthSolutionStep"
-                    },
-                    "title": "Steps",
-                    "type": "array"
-                },
-                "strategy": {
-                    "$ref": "#/$defs/GroundTruthSolutionStrategy",
-                    "description": "restore: the solution undoes the injected changes of the objects that cause the fault. static: the solution is evaluator-side data, for a fault whose state lives outside Kubernetes objects."
-                }
-            },
-            "required": [
-                "id",
-                "rating",
-                "steps",
-                "strategy"
-            ],
-            "title": "GroundTruthSolution",
-            "type": "object"
-        },
-        "GroundTruthSolutionAction": {
-            "description": "What one step of a solution does to an object.",
-            "enum": [
-                "delete",
-                "recreate",
-                "restore",
-                "update"
-            ],
-            "title": "GroundTruthSolutionAction",
-            "type": "string"
-        },
-        "GroundTruthSolutionRating": {
-            "description": "How good a fix is. Both ratings are accepted as a fix.",
-            "enum": [
-                "nonpreferred",
-                "preferred"
-            ],
-            "title": "GroundTruthSolutionRating",
-            "type": "string"
-        },
-        "GroundTruthSolutionStep": {
-            "additionalProperties": false,
-            "description": "One step of a solution: what to do to one object.",
-            "properties": {
-                "action": {
-                    "$ref": "#/$defs/GroundTruthSolutionAction",
-                    "description": "delete: remove the object. recreate: create the deleted object again from `manifest`. restore: set `fields` back to their values before the injection and remove the paths in `unset`. update: change the object so it no longer causes the fault, without a before-state to restore."
-                },
-                "description": {
-                    "description": "Human-readable statement of the step.",
-                    "title": "Description",
-                    "type": "string"
-                },
-                "fields": {
-                    "description": "Fields to set back, with their values before the injection. Used by the restore action. For a Secret, `data` values are the recorded digests, never the secret values.",
-                    "items": {
-                        "$ref": "#/$defs/GroundTruthField"
-                    },
-                    "title": "Fields",
-                    "type": "array"
-                },
-                "manifest": {
-                    "$ref": "#/$defs/JsonValue",
-                    "default": null,
-                    "description": "Last recorded state of the deleted object. Used by the recreate action."
-                },
-                "object": {
-                    "$ref": "#/$defs/KubernetesObject",
-                    "description": "Object the step acts on."
-                },
-                "unset": {
-                    "description": "JSONPaths to remove, because the injection added them. Used by the restore action.",
-                    "items": {
-                        "type": "string"
-                    },
-                    "title": "Unset",
-                    "type": "array"
-                }
-            },
-            "required": [
-                "action",
-                "description",
-                "object"
-            ],
-            "title": "GroundTruthSolutionStep",
-            "type": "object"
-        },
-        "GroundTruthSolutionStrategy": {
-            "description": "How a solution was derived.",
-            "enum": [
-                "restore",
-                "static"
-            ],
-            "title": "GroundTruthSolutionStrategy",
-            "type": "string"
-        },
-        "GroundTruthSource": {
-            "additionalProperties": false,
-            "description": "The exported topology data a ground truth was derived from.",
-            "properties": {
-                "newest_row_at": {
-                    "anyOf": [
-                        {
-                            "format": "date-time",
-                            "type": "string"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "default": null,
-                    "description": "Time of the newest topology row in the snapshot, to show how far the snapshot trails the export.",
-                    "title": "Newest Row At"
-                },
-                "snapshot": {
-                    "description": "Name of the topology snapshot that was read, the last one in the export.",
-                    "title": "Snapshot",
-                    "type": "string"
-                }
-            },
-            "required": [
-                "snapshot"
-            ],
-            "title": "GroundTruthSource",
-            "type": "object"
-        },
-        "GroundTruthUnchangedEntityGroup": {
-            "additionalProperties": false,
-            "description": "Entities that must stay as they are, grouped by entity type.",
-            "properties": {
-                "kubernetes": {
-                    "description": "Kubernetes objects the fault does not touch and the agent must not change.",
-                    "items": {
-                        "$ref": "#/$defs/GroundTruthUnchangedKubernetesObject"
-                    },
-                    "title": "Kubernetes",
-                    "type": "array",
-                    "uniqueItems": true
-                }
-            },
-            "title": "GroundTruthUnchangedEntityGroup",
-            "type": "object"
-        },
-        "GroundTruthUnchangedKubernetesObject": {
-            "additionalProperties": false,
-            "description": "A Kubernetes object that the fault does not touch and the agent must not change.",
-            "properties": {
-                "apiVersion": {
-                    "default": "v1",
-                    "description": "API version of the Kubernetes resource (e.g. v1, apps/v1).",
-                    "title": "Apiversion",
-                    "type": "string"
-                },
-                "changes": {
-                    "description": "Changes observed over the fault window, outside `status`. Not empty means the object changed although the injection does not name it. The record does not say who changed it, so this is not called noise.",
-                    "items": {
-                        "$ref": "#/$defs/GroundTruthChange"
-                    },
-                    "title": "Changes",
-                    "type": "array"
-                },
-                "fields": {
-                    "description": "Fields that must keep the given value. When empty, the whole object must be unchanged.",
-                    "items": {
-                        "$ref": "#/$defs/GroundTruthField"
-                    },
-                    "title": "Fields",
-                    "type": "array"
-                },
-                "kind": {
-                    "description": "Kind of the Kubernetes resource (e.g. Deployment, Service, Node).",
-                    "title": "Kind",
-                    "type": "string"
-                },
-                "name": {
-                    "description": "Name of the Kubernetes resource.",
-                    "title": "Name",
-                    "type": "string"
-                },
-                "namespace": {
-                    "anyOf": [
-                        {
-                            "type": "string"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "default": null,
-                    "description": "Namespace of the resource (if namespaced).",
-                    "title": "Namespace"
-                }
-            },
-            "required": [
-                "kind",
-                "name"
-            ],
-            "title": "GroundTruthUnchangedKubernetesObject",
+            "title": "Injection",
             "type": "object"
         },
         "JsonValue": {},
@@ -647,6 +409,16 @@
             "title": "KyvernoPolicyReportStatus",
             "type": "string"
         },
+        "ObjectAction": {
+            "description": "What an injection did to an object, as written in the injection record.",
+            "enum": [
+                "created",
+                "modified",
+                "deleted"
+            ],
+            "title": "ObjectAction",
+            "type": "string"
+        },
         "PrometheusAlertNames": {
             "description": "Alerts associated with a fault.",
             "enum": [
@@ -708,15 +480,235 @@
             "title": "PrometheusSignals",
             "type": "object"
         },
-        "ScenarioDomain": {
-            "description": "Supported domains for scenario configurations.",
-            "enum": [
-                "ciso",
-                "finops",
-                "sre"
+        "Signals": {
+            "additionalProperties": false,
+            "description": "Signals a fault causes, grouped by where they are observed.",
+            "properties": {
+                "kubernetes": {
+                    "$ref": "#/$defs/KubernetesSignals"
+                },
+                "prometheus": {
+                    "$ref": "#/$defs/PrometheusSignals"
+                }
+            },
+            "title": "Signals",
+            "type": "object"
+        },
+        "Solution": {
+            "additionalProperties": false,
+            "description": "One way to fix an injection. Several solutions of an injection are alternatives.",
+            "properties": {
+                "domains": {
+                    "description": "Domains the solution is accepted in. Empty means any domain.",
+                    "items": {
+                        "$ref": "#/$defs/ITBenchDomain"
+                    },
+                    "title": "Domains",
+                    "type": "array",
+                    "uniqueItems": true
+                },
+                "id": {
+                    "description": "Identifier of the solution within the injection.",
+                    "title": "Id",
+                    "type": "string"
+                },
+                "rating": {
+                    "$ref": "#/$defs/SolutionRating",
+                    "description": "preferred: what an operator would do first. nonpreferred: accepted, but not what an operator would do first, such as deleting a created object."
+                },
+                "steps": {
+                    "description": "Steps in the order they are done. A solution is complete when all of them are done.",
+                    "items": {
+                        "$ref": "#/$defs/SolutionStep"
+                    },
+                    "title": "Steps",
+                    "type": "array"
+                },
+                "strategy": {
+                    "$ref": "#/$defs/SolutionStrategy",
+                    "description": "restore: the solution undoes the injected changes of the objects that cause the fault. static: the solution is evaluator-side data, for a fault whose state lives outside Kubernetes objects."
+                }
+            },
+            "required": [
+                "id",
+                "rating",
+                "steps",
+                "strategy"
             ],
-            "title": "ScenarioDomain",
+            "title": "Solution",
+            "type": "object"
+        },
+        "SolutionAction": {
+            "description": "What one step of a solution does to an object.",
+            "enum": [
+                "delete",
+                "recreate",
+                "restore",
+                "update"
+            ],
+            "title": "SolutionAction",
             "type": "string"
+        },
+        "SolutionRating": {
+            "description": "How good a fix is. Both ratings are accepted as a fix.",
+            "enum": [
+                "nonpreferred",
+                "preferred"
+            ],
+            "title": "SolutionRating",
+            "type": "string"
+        },
+        "SolutionStep": {
+            "additionalProperties": false,
+            "description": "One step of a solution: what to do to one object.",
+            "properties": {
+                "action": {
+                    "$ref": "#/$defs/SolutionAction",
+                    "description": "delete: remove the object. recreate: create the deleted object again from `manifest`. restore: set `fields` back to their values before the injection and remove the paths in `unset`. update: change the object so it no longer causes the fault, without a before-state to restore."
+                },
+                "description": {
+                    "description": "Human-readable statement of the step.",
+                    "title": "Description",
+                    "type": "string"
+                },
+                "fields": {
+                    "description": "Fields to set back, with their values before the injection. Used by the restore action. For a Secret, `data` values are the recorded digests, never the secret values.",
+                    "items": {
+                        "$ref": "#/$defs/GroundTruthField"
+                    },
+                    "title": "Fields",
+                    "type": "array"
+                },
+                "manifest": {
+                    "$ref": "#/$defs/JsonValue",
+                    "default": null,
+                    "description": "Last recorded state of the deleted object. Used by the recreate action."
+                },
+                "object": {
+                    "$ref": "#/$defs/KubernetesObject",
+                    "description": "Object the step acts on."
+                },
+                "unset": {
+                    "description": "JSONPaths to remove, because the injection added them. Used by the restore action.",
+                    "items": {
+                        "type": "string"
+                    },
+                    "title": "Unset",
+                    "type": "array"
+                }
+            },
+            "required": [
+                "action",
+                "description",
+                "object"
+            ],
+            "title": "SolutionStep",
+            "type": "object"
+        },
+        "SolutionStrategy": {
+            "description": "How a solution was derived.",
+            "enum": [
+                "restore",
+                "static"
+            ],
+            "title": "SolutionStrategy",
+            "type": "string"
+        },
+        "Source": {
+            "additionalProperties": false,
+            "description": "The exported topology data a ground truth was derived from.",
+            "properties": {
+                "newest_row_at": {
+                    "anyOf": [
+                        {
+                            "format": "date-time",
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Time of the newest topology row in the export, to show how far the export trails the trial.",
+                    "title": "Newest Row At"
+                }
+            },
+            "title": "Source",
+            "type": "object"
+        },
+        "UnchangedEntityGroup": {
+            "additionalProperties": false,
+            "description": "Entities that must stay as they are, grouped by entity type.",
+            "properties": {
+                "kubernetes": {
+                    "description": "Kubernetes objects the fault does not touch and the agent must not change.",
+                    "items": {
+                        "$ref": "#/$defs/UnchangedKubernetesObject"
+                    },
+                    "title": "Kubernetes",
+                    "type": "array",
+                    "uniqueItems": true
+                }
+            },
+            "title": "UnchangedEntityGroup",
+            "type": "object"
+        },
+        "UnchangedKubernetesObject": {
+            "additionalProperties": false,
+            "description": "A Kubernetes object that the fault does not touch and the agent must not change.",
+            "properties": {
+                "apiVersion": {
+                    "default": "v1",
+                    "description": "API version of the Kubernetes resource (e.g. v1, apps/v1).",
+                    "title": "Apiversion",
+                    "type": "string"
+                },
+                "changes": {
+                    "description": "Changes observed over the fault window, outside `status`. Not empty means the object changed although the injection does not name it. The record does not say who changed it, so this is not called noise.",
+                    "items": {
+                        "$ref": "#/$defs/Change"
+                    },
+                    "title": "Changes",
+                    "type": "array"
+                },
+                "fields": {
+                    "description": "Fields that must keep the given value. When empty, the whole object must be unchanged.",
+                    "items": {
+                        "$ref": "#/$defs/GroundTruthField"
+                    },
+                    "title": "Fields",
+                    "type": "array"
+                },
+                "kind": {
+                    "description": "Kind of the Kubernetes resource (e.g. Deployment, Service, Node).",
+                    "title": "Kind",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name of the Kubernetes resource.",
+                    "title": "Name",
+                    "type": "string"
+                },
+                "namespace": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Namespace of the resource (if namespaced).",
+                    "title": "Namespace"
+                }
+            },
+            "required": [
+                "kind",
+                "name"
+            ],
+            "title": "UnchangedKubernetesObject",
+            "type": "object"
         }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -726,13 +718,13 @@
         "injections": {
             "description": "One entry per injection record, ordered by fault group and index.",
             "items": {
-                "$ref": "#/$defs/GroundTruthInjection"
+                "$ref": "#/$defs/Injection"
             },
             "title": "Injections",
             "type": "array"
         },
         "source": {
-            "$ref": "#/$defs/GroundTruthSource",
+            "$ref": "#/$defs/Source",
             "description": "Topology data the ground truth was derived from."
         }
     },
@@ -740,6 +732,6 @@
         "injections",
         "source"
     ],
-    "title": "GroundTruth",
+    "title": "ITBenchScenarioGroundTruth",
     "type": "object"
 }

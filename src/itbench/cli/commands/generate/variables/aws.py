@@ -5,31 +5,24 @@ from pathlib import Path
 import click
 import questionary
 
-from itbench.cli.render import confirm_or_cancel, console
-from itbench.paths import repository
-from itbench.utils.ansible_vault import dump_vault_yaml, resolve_vault_password, vault_encrypt
+from itbench.ansible import AnsibleVaultError, vault
+from itbench.cli.prompt import ask
+from itbench.cli.render import confirm_or_cancel, console, report_written
+from itbench.repository import repository
 
 
 def _output_path() -> Path:
     """Location of the AWS group_vars file in the repository."""
-    return repository.group_vars / "all" / "aws.yaml"
+    return repository.group_vars_file("all", "aws")
 
 
 def _prompt() -> dict[str, str]:
     """Interactively collect AWS credentials."""
     console.print("[bold]Configure AWS credentials[/bold]\n")
 
-    region = questionary.text("AWS region:", default="us-east-1").ask()
-    if region is None:
-        raise click.Abort()
-
-    access_key_id = questionary.text("Access key ID:").ask()
-    if access_key_id is None:
-        raise click.Abort()
-
-    secret_access_key = questionary.password("Secret access key:").ask()
-    if secret_access_key is None:
-        raise click.Abort()
+    region = ask(questionary.text("AWS region:", default="us-east-1"))
+    access_key_id = ask(questionary.text("Access key ID:"))
+    secret_access_key = ask(questionary.password("Secret access key:"))
 
     return {
         "aws_region": region,
@@ -40,11 +33,10 @@ def _prompt() -> dict[str, str]:
 
 def _build_doc(creds: dict[str, str]) -> dict[str, str]:
     """Build the AWS group_vars dict, vault-encrypting the sensitive values."""
-    vault_password = resolve_vault_password()
     return {
         "aws_region": creds["aws_region"],
-        "aws_access_key_id": vault_encrypt(creds["aws_access_key_id"], vault_password),
-        "aws_secret_access_key": vault_encrypt(creds["aws_secret_access_key"], vault_password),
+        "aws_access_key_id": vault.encrypt(creds["aws_access_key_id"]),
+        "aws_secret_access_key": vault.encrypt(creds["aws_secret_access_key"]),
     }
 
 
@@ -59,10 +51,10 @@ def variables_aws_command(yes: bool) -> None:
         return
 
     creds = _prompt()
-    doc = _build_doc(creds)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        dump_vault_yaml(doc),
-        encoding="utf-8",
-    )
-    console.print(f"\n[green]AWS credentials written → {output}[/green]", soft_wrap=True)
+    try:
+        doc = _build_doc(creds)
+    except AnsibleVaultError as exc:
+        raise click.ClickException(str(exc)) from exc
+    written = repository.write_group_vars("all", "aws", vault.dump(doc))
+    console.print()
+    report_written("AWS credentials written", written)

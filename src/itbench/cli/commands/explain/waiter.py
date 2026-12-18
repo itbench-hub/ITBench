@@ -1,20 +1,19 @@
 """Explain waiter sub-command for ITBench."""
 
-import textwrap
-
 import click
-import yaml
 
 from rich.markup import escape
 from rich.panel import Panel
 
-from itbench.cli.render import console, detail_format_option, emit_structured, exit_not_found
-from itbench.models.waiter import WAITER_CATALOG, Waiter
+from itbench.cli.options import detail_format_option
+from itbench.cli.render import console, emit_structured, exit_not_found, print_yaml
+from itbench.library.waiter import waiter_collection
+from itbench.models.entries.waiter import ITBenchWaiter
 
-_BASE_FIELD_NAMES = set(Waiter.model_fields)
+_BASE_FIELD_NAMES = set(ITBenchWaiter.model_fields)
 
 
-def _render_fields(entry: Waiter) -> None:
+def _render_fields(entry: ITBenchWaiter) -> None:
     """Print the waiter's type-specific fields with their descriptions and defaults."""
     fields = {name: field for name, field in type(entry).model_fields.items() if name not in _BASE_FIELD_NAMES}
     if not fields:
@@ -29,7 +28,7 @@ def _render_fields(entry: Waiter) -> None:
     console.print()
 
 
-def _render_waiter(entry: Waiter) -> None:
+def _render_waiter(entry: ITBenchWaiter) -> None:
     """Render a waiter as a Rich man-page."""
     console.print()
     console.print(
@@ -62,12 +61,7 @@ def _render_waiter(entry: Waiter) -> None:
     console.print("[bold]SCENARIO YAML EXAMPLE[/bold]")
     console.print("  # In library/scenarios/<id>/scenario.yaml", markup=False)
     console.print("  # Waiters can also be listed under preInjection.", markup=False)
-    console.print(
-        textwrap.indent(yaml.safe_dump(example, sort_keys=False, default_flow_style=False).rstrip(), "  "),
-        markup=False,
-        highlight=False,
-        soft_wrap=True,
-    )
+    print_yaml(example)
     console.print()
 
 
@@ -76,9 +70,9 @@ def _render_waiter(entry: Waiter) -> None:
 @detail_format_option
 def explain_waiter(waiter_id: str, output_format: str) -> None:
     """Print a formatted man-page for a waiter."""
-    entry = WAITER_CATALOG.get(waiter_id)
+    entry = waiter_collection.get(waiter_id)
     if entry is None:
-        exit_not_found("Waiter", waiter_id, WAITER_CATALOG, "itbench list waiters")
+        exit_not_found("Waiter", waiter_id, waiter_collection, "itbench list waiters")
 
     if output_format != "text":
         emit_structured(entry.model_dump(mode="json", by_alias=True), output_format)

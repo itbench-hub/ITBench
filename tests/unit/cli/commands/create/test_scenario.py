@@ -5,36 +5,22 @@ import io
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
 import yaml
 
 from click.testing import CliRunner
 
 from itbench.cli.commands.create.scenario import (
     _ask_target,
-    _get_next_index,
     create_scenario_command,
 )
-from itbench.models.application import APPLICATION_CATALOG
-from itbench.models.fault import FAULT_CATALOG
+from itbench.library.application import application_library
+from itbench.library.fault import fault_library
 from itbench.models.kubernetes import KubernetesWorkload
 
 
-def test_get_next_index_scenario(tmp_path: Path) -> None:
-    scenarios_dir = tmp_path / "scenarios"
-    assert _get_next_index(scenarios_dir) == 1
-
-    scenarios_dir.mkdir(parents=True)
-    (scenarios_dir / "1").mkdir()
-    (scenarios_dir / "3").mkdir()
-    (scenarios_dir / "non-digit").mkdir()
-
-    assert _get_next_index(scenarios_dir) == 4
-
-
 def test_ask_target_returns_fault_target() -> None:
-    first_fault_id = next(iter(FAULT_CATALOG.keys()))
-    fault = FAULT_CATALOG[first_fault_id]
+    first_fault_id = next(iter(fault_library))
+    fault = fault_library[first_fault_id]
 
     if not fault.targets:
         target = _ask_target(first_fault_id)
@@ -67,15 +53,12 @@ def test_create_scenario_command_abort_no_apps(terminal_input: io.BytesIO) -> No
         assert "At least one application is required" in result.output
 
 
-def test_create_scenario_command_success(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_input: io.BytesIO
-) -> None:
+def test_create_scenario_command_success(library_root: Path, terminal_input: io.BytesIO) -> None:
     runner = CliRunner()
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
-    scenarios_dir = tmp_path / "scenarios"
-    first_app_id = next(iter(APPLICATION_CATALOG.keys()))
+    scenarios_dir = library_root / "library" / "scenarios"
+    first_app_id = next(iter(application_library))
     # TODO: Pick a fault that is guaranteed to have targets so the confirm sequence is deterministic.
-    fault_id_with_targets = next(fid for fid, f in FAULT_CATALOG.items() if f.targets)
+    fault_id_with_targets = next(fid for fid, f in fault_library.items() if f.targets)
 
     with (
         patch("questionary.checkbox") as mock_checkbox,
@@ -127,7 +110,7 @@ def test_create_scenario_command_success(
 
 def test_create_scenario_command_non_tty() -> None:
     runner = CliRunner()
-    with patch("itbench.cli.commands.create.scenario.sys.stdin") as mock_stdin:
+    with patch("itbench.cli.prompt.sys.stdin") as mock_stdin:
         mock_stdin.isatty.return_value = False
         result = runner.invoke(create_scenario_command, [])
         assert result.exit_code == 1

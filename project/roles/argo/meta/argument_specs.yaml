@@ -29,6 +29,18 @@ argument_specs:
         elements: str
         required: false
         type: list
+      argo_run_id:
+        description: >-
+          UUID of the run: one scenario executed over one or more trials. It is the second directory of the trial
+          path `runs/<run>/<scenario>/<trial>` and its S3 prefix. Required by the `schedule` tag.
+        required: false
+        type: str
+      argo_benchmark_fault_injection_seed:
+        description: >-
+          Seed of the random choices of the fault injections. All trials of one scheduling run share it. When it is
+          not set, the epoch second of the run is used, so each run gets a new seed.
+        required: false
+        type: int
       argo_benchmark_scenario:
         description: Scenario to run. Required by the `schedule` tag.
         required: false
@@ -48,6 +60,8 @@ argument_specs:
           - setup
           - teardown
         default: full
-        description: Which stages of the benchmark to run.
+        description: >-
+          Which stages of the benchmark to run. `setup` and `teardown` hand the trial directory over through S3, so
+          `teardown` needs the run, scenario and trials of `setup`.
         required: false
         type: str

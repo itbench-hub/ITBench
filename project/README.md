@@ -11,7 +11,7 @@ Variables shared by all roles (images, Helm releases, namespaces, FQDNs) live in
 
 | Playbook | Runs against | Roles (in order) | CLI commands |
 |---|---|---|---|
-| [`manage_environment.yaml`](manage_environment.yaml) | the environment cluster | `cluster`, then `tools`, `applications`, `agents`, `recorders` | `deploy environment`, `undeploy environment`, `export records` |
+| [`manage_environment.yaml`](manage_environment.yaml) | the environment cluster | `cluster`, then `tools`, `applications`, `agents`, `recorders` | `deploy environment`, `undeploy environment`, `export records`, `generate bundle` |
 | [`manage_faults.yaml`](manage_faults.yaml) | the environment cluster | `waiters` (pre), `faults`, `waiters` (post) | `inject faults`, `remove faults` |
 | [`manage_orchestrator.yaml`](manage_orchestrator.yaml) | the orchestrator cluster | `cluster`, then `argo` | `deploy orchestrator`, `configure orchestrator`, `schedule benchmark`, `undeploy orchestrator` |
 
@@ -33,7 +33,7 @@ Helm is resolved with `mise which helm`, so the playbooks expect to run inside t
 | `cluster` | Detects the platform (`kubernetes` or `openshift`) and provider, and checks the minimum server version. Sets `cluster_platform` and `cluster_provider`. | `always` |
 | `tools` | Infrastructure: Gateway controller, cert-manager, Prometheus, ClickHouse, OpenTelemetry, OpenCost, Kyverno, Istio, and the Jaeger and Prometheus MCP servers. Groups are gated by `tools_governance_enabled`, `tools_observability_enabled` and `tools_service_mesh_enabled`. | `install`, `uninstall` |
 | `applications` | The demo applications (Bank of Anthos, Microservices Demo, OpenTelemetry Demo), each with its own collector and alert rules. | `install`, `uninstall` |
-| `agents` | What an AI agent is given: an MCP Gateway with TLS, read-only (diagnosis) and optional write (remediation) RBAC, admission policies, network policies, and the `itbench-agent-bundle` Secret. | `install`, `uninstall` |
+| `agents` | What an AI agent is given: an MCP Gateway with TLS, read-only (diagnosis) and optional write (remediation) RBAC, admission policies and network policies. `generate` writes the MCP endpoints and a token for each agent to the artifacts of the trial. | `install`, `generate`, `uninstall` |
 | `recorders` | Collects the Kubernetes topology and, at the end of a run, exports ClickHouse and Prometheus records to S3 or a local directory. | `install`, `export`, `uninstall` |
 | `faults` | Injects and removes faults. See [Faults and waiters](#faults-and-waiters). | `inject_faults`, `remove_faults` |
 | `waiters` | Waits before or after injection (for example for a rollout, or a pause). | `inject_faults` |
@@ -53,6 +53,40 @@ flowchart LR
 Undeploy runs in the reverse order of deploy: applications, agents, recorders, then tools. Agents are deployed after applications because they snapshot the application namespaces (RoleBindings, network policies and the image allowlist).
 
 The Argo `itbench-scenario-execution` WorkflowTemplate runs this same sequence through the CLI against one registered environment cluster, so a benchmark trial is not a separate code path.
+
+## Workspace
+
+Everything a trial writes goes under `$HOME/.itbench/`. The commands that manage the orchestrator cluster have no trial, so their output goes to `orchestrator/`:
+
+```text
+~/.itbench/
+├── passwords/ansible-vault                  # Ansible vault password
+├── orchestrator/.ansible/invocations/<id>/  # ansible-runner output of deploy, configure, schedule and undeploy orchestrator
+└── runs/<run>/<scenario>/<trial>/
+    ├── .ansible/                            # ansible-runner output and generated passwords (never synced to S3)
+    ├── artifacts/                           # what the agent runner is given, written by generate bundle
+    │   ├── mcp-token                        # bearer token of the MCP servers
+    │   ├── mcp.json                         # MCP endpoints and CA certificate
+    │   ├── agent-<mission>-token            # token of an agent ServiceAccount, one for each agent
+    │   ├── topology-salt                    # salt of the Kubernetes topology collector
+    │   └── bundle.json                      # all of the above, with a kubeconfig for each agent
+    ├── <group>-fault/                       # injection record, written by manage_faults.yaml
+    ├── recording.json                       # start of the recording window, written by the recorders install
+    ├── <recorder volume name>/              # written by the recorders export
+    └── ground-truth.yaml                    # written by generate ground-truth
+```
+
+Three keys pick the directory. Every command that works on a trial takes them as options or environment variables:
+
+| Option | Environment variable | Default |
+|---|---|---|
+| `--run` | `ITBENCH_RUN_ID` | the nil UUID, `00000000-0000-0000-0000-000000000000` |
+| `--scenario` | `ITBENCH_SCENARIO` | `0`, which is no scenario of the library |
+| `--trial` | `ITBENCH_TRIAL` | `1` |
+
+A run is one scenario over one or more trials. `schedule benchmark` creates a run ID (or takes `--run`) and every Argo step receives the three keys through the environment, with the workflow volume mounted at `/home/itbench/.itbench`. `inject faults` requires `--scenario`.
+
+Building a run or trial in Python (`itbench.run.ITBenchRun`, `ITBenchTrial`) never creates directories. The playbooks create them. The ClickHouse and Bank of Anthos secrets are generated once per trial by the `password` lookup and stored in `.ansible`, and the MCP token and topology salt in `artifacts`, so a redeploy of the same trial reuses them. A finished trial is not redeployed, so the workflow does not sync `.ansible` to S3. Inside Ansible the directories are `itbench_trial_workspace_directory.records`, `.passwords` and `.artifacts`. The CLI passes them as an extra variable, so a direct `ansible-playbook` run must pass `itbench_trial_workspace_directory` itself.
 
 ## Faults and waiters
 

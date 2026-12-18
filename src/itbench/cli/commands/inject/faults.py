@@ -1,70 +1,41 @@
 """Inject faults command for ITBench."""
 
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import click
-import yaml
 
 from rich.markup import escape
 
-from itbench.cli.render import console, err_console, exit_not_found, fail, kubeconfig_option, verbose_option
-from itbench.paths import repository
-from itbench.utils.runner import PlaybookError, run_playbook
-from itbench.utils.scenarios import known_scenario_ids
+from itbench.ansible import AnsibleRunnerInvocationError, runner
+from itbench.cli.options import kubeconfig_option, load_scenario, trial_options, verbose_option
+from itbench.cli.render import console, err_console
+from itbench.run import ITBenchTrial
 
 
-def _fault_groups(scenario_id: int) -> list[dict]:
-    """Return the fault groups of the scenario, exiting if the scenario is unknown or unreadable."""
-    known = known_scenario_ids(repository.scenarios)
-    if str(scenario_id) not in known:
-        exit_not_found("Scenario", str(scenario_id), known, "itbench list scenarios")
-
-    scenario_path = repository.scenarios / str(scenario_id) / "scenario.yaml"
-    if not scenario_path.is_file():
-        fail(f"[red]Scenario {scenario_id} has no scenario.yaml at {escape(str(scenario_path))}[/red]")
-
-    data = yaml.safe_load(scenario_path.read_text(encoding="utf-8")) or {}
-    return data.get("faults") or []
-
-
-def _group_extra_vars(group: dict, index: int) -> dict:
-    """Build the playbook extra variables for the fault group at position `index` in a scenario."""
-    wait_for = group.get("waitFor") or {}
-    return {
-        "injection_group": index,
-        "injection_tasks": group.get("injections") or [],
-        "pre_injection_tasks": wait_for.get("preInjection") or [],
-        "post_injection_tasks": wait_for.get("postInjection") or [],
-    }
-
-
-def _inject_group(group: dict, index: int, kubeconfig: str, verbose: bool) -> PlaybookError | None:
+def _inject_group(
+    extra_vars: dict[str, Any], kubeconfig: str, verbose: bool, trial: ITBenchTrial
+) -> AnsibleRunnerInvocationError | None:
     """Inject one fault group, returning the error instead of raising it so groups can run side by side."""
+    invocation = runner.trial_invocation(
+        "manage_faults.yaml",
+        trial,
+        extra_vars=extra_vars,
+        tags=["inject_faults"],
+        kubeconfig=kubeconfig,
+    )
     try:
-        run_playbook(
-            playbook="manage_faults.yaml",
-            extra_vars=_group_extra_vars(group, index),
-            tags=["inject_faults"],
-            verbose=verbose,
-            kubeconfig=kubeconfig,
-        )
-    except PlaybookError as exc:
+        invocation.run(verbose=verbose)
+    except AnsibleRunnerInvocationError as exc:
         return exc
     return None
 
 
 @click.command(name="faults", help="Inject all faults of a scenario into the cluster.")
-@click.option(
-    "--scenario",
-    "scenario_id",
-    type=click.INT,
-    required=True,
-    metavar="ID",
-    help="Scenario whose faults are injected.",
-)
+@trial_options(scenario_required=True)
 @kubeconfig_option
 @verbose_option
-def inject_faults(scenario_id: int, kubeconfig: str, verbose: bool) -> None:
+def inject_faults(trial: ITBenchTrial, kubeconfig: str, verbose: bool) -> None:
     """Inject all faults of a scenario into the cluster.
 
     The fault groups of the scenario are injected concurrently, because the pre and post injection
@@ -76,13 +47,16 @@ def inject_faults(scenario_id: int, kubeconfig: str, verbose: bool) -> None:
         itbench inject faults --scenario 5 --kubeconfig ~/.kube/config
         itbench inject faults -v --scenario 5 --kubeconfig ~/.kube/config
     """
-    groups = _fault_groups(scenario_id)
+    scenario_id = trial.run.scenario
+    groups = load_scenario(scenario_id).fault_groups
     if not groups:
-        fail(f"[red]Scenario {scenario_id} does not define any faults.[/red]")
+        # A scenario without faults is valid, for example a FinOps scenario that only observes.
+        console.print(f"[dim]Scenario {scenario_id} does not define any faults, so there is nothing to inject.[/dim]")
+        return
 
     console.print(f"[dim]Injecting {len(groups)} fault group(s)…[/dim]")
     with ThreadPoolExecutor(max_workers=len(groups)) as pool:
-        futures = [pool.submit(_inject_group, group, index, kubeconfig, verbose) for index, group in enumerate(groups)]
+        futures = [pool.submit(_inject_group, extra_vars, kubeconfig, verbose, trial) for extra_vars in groups]
         errors = [future.result() for future in futures]
 
     failed = [(index, exc) for index, exc in enumerate(errors) if exc is not None]

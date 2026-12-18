@@ -2,9 +2,10 @@
 
 import click
 
+from itbench.ansible import runner
+from itbench.cli.options import kubeconfig_option, verbose_option
 from itbench.cli.playbook import run_step
-from itbench.cli.render import console, kubeconfig_option, verbose_option
-from itbench.utils.runner import create_run
+from itbench.cli.render import console
 
 
 @click.command(name="orchestrator", help="Deploy the Argo orchestration stack onto the cluster.")
@@ -19,20 +20,7 @@ def deploy_orchestrator(kubeconfig: str, verbose: bool) -> None:
         itbench deploy orchestrator --kubeconfig ~/.kube/config
         itbench deploy orchestrator -v --kubeconfig ~/.kube/config
     """
-    extra_vars = {}
-
-    run_id, extra_vars_file = create_run(extra_vars)
-    console.print(f"[dim]Extra variables written to {extra_vars_file}[/dim]", soft_wrap=True)
-
-    run_step(
-        playbook="manage_orchestrator.yaml",
-        extra_vars=extra_vars,
-        tags=["install"],
-        status="Deploying orchestrator…",
-        failure="Orchestrator deploy",
-        verbose=verbose,
-        run_id=run_id,
-        kubeconfig=kubeconfig,
-    )
+    invocation = runner.orchestrator_invocation("manage_orchestrator.yaml", tags=["install"], kubeconfig=kubeconfig)
+    run_step(invocation, status="Deploying orchestrator…", failure="Orchestrator deploy", verbose=verbose)
 
     console.print("[green]Orchestrator deployed successfully.[/green]")

@@ -1,10 +1,8 @@
 package recorder_test
 
 import (
-	"compress/gzip"
 	"context"
 	"database/sql"
-	"encoding/csv"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,13 +40,15 @@ func TestRun(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
+	// The seeded rows are at 2024-01-01 00:00:00 and 00:00:01.
+	rowsFrom := time.Date(2023, 12, 31, 0, 0, 0, 0, time.UTC)
+	rowsTo := time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)
+
+	// ── a window around the rows exports every table, as raw rows only ────
 	outDir := t.TempDir()
-	namespaces := []string{"otel-demo"}
-	if err := recorder.Run(ctx, addr, "default", testPassword, outDir, namespaces); err != nil {
+	if err := recorder.Run(ctx, addr, "default", testPassword, outDir, rowsFrom, rowsTo); err != nil {
 		t.Fatalf("recorder.Run: %v", err)
 	}
-
-	// ── complete files must exist ─────────────────────────────────────────
 	for _, f := range []string{
 		"k8s_events.tsv.gz",
 		"k8s_topology_objects.tsv.gz",
@@ -58,35 +58,44 @@ func TestRun(t *testing.T) {
 	} {
 		assertFile(t, outDir, f)
 	}
-
-	// ── filtered files must exist ─────────────────────────────────────────
 	for _, f := range []string{
 		"k8s_events_filtered.tsv.gz",
 		"k8s_infrastructure_filtered.tsv.gz",
 		"otel_logs_filtered.tsv.gz",
 		"jaeger_spans_filtered.tsv.gz",
 	} {
-		assertFile(t, outDir, f)
+		assertNoFile(t, outDir, f)
 	}
+	assertNoFile(t, outDir, "snapshots")
 
-	// ── filtered logs must only contain WARN/ERROR/FATAL rows ─────────────
-	assertLiteLogsFiltered(t, outDir)
-
-	// ── test snapshot milestone mode ─────────────────────────────────────
-	snapshotDir := t.TempDir()
-	t1 := time.Date(2024, 1, 1, 0, 0, 0, 500000000, time.UTC)
-	if err := recorder.Run(ctx, addr, "default", testPassword, snapshotDir, namespaces, t1); err != nil {
-		t.Fatalf("recorder.Run with snapshot timestamp: %v", err)
+	// ── a window after the rows drops the time series, not the topology ───
+	// Objects that existed before the window and never changed must still be exported.
+	lateDir := t.TempDir()
+	lateFrom := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
+	lateTo := time.Date(2024, 6, 2, 0, 0, 0, 0, time.UTC)
+	if err := recorder.Run(ctx, addr, "default", testPassword, lateDir, lateFrom, lateTo); err != nil {
+		t.Fatalf("recorder.Run with a late window: %v", err)
 	}
-
-	snapSubDir := filepath.Join(snapshotDir, "snapshots", "2024-01-01T00-00-00.500000")
+	for _, f := range []string{
+		"k8s_topology_objects.tsv.gz",
+		"k8s_infrastructure.tsv.gz",
+	} {
+		assertFile(t, lateDir, f)
+	}
 	for _, f := range []string{
 		"k8s_events.tsv.gz",
-		"k8s_events_filtered.tsv.gz",
-		"k8s_topology_objects.tsv.gz",
+		"otel_logs.tsv.gz",
+		"jaeger_spans.tsv.gz",
 	} {
-		assertFile(t, snapSubDir, f)
+		assertNoFile(t, lateDir, f)
 	}
+
+	// ── a window ending before the rows exports nothing ───────────────────
+	earlyDir := t.TempDir()
+	if err := recorder.Run(ctx, addr, "default", testPassword, earlyDir, rowsFrom.AddDate(-1, 0, 0), rowsFrom); err != nil {
+		t.Fatalf("recorder.Run with an early window: %v", err)
+	}
+	assertNoFile(t, earlyDir, "k8s_topology_objects.tsv.gz")
 }
 
 // seedDB opens a *sql.DB for DDL/DML seeding — same TCP options as the recorder.
@@ -221,49 +230,9 @@ func assertFile(t *testing.T, outDir, rel string) {
 	}
 }
 
-// assertLiteLogsFiltered checks that otel_logs_filtered.tsv.gz contains only
-// WARN/ERROR/FATAL rows and not INFO.
-func assertLiteLogsFiltered(t *testing.T, outDir string) {
+func assertNoFile(t *testing.T, outDir, rel string) {
 	t.Helper()
-	path := filepath.Join(outDir, "otel_logs_filtered.tsv.gz")
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatalf("open lite logs: %v", err)
-	}
-	defer f.Close()
-
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		t.Fatalf("gunzip lite logs: %v", err)
-	}
-	defer gz.Close()
-
-	r := csv.NewReader(gz)
-	r.Comma = '\t'
-	records, err := r.ReadAll()
-	if err != nil {
-		t.Fatalf("parse lite logs tsv: %v", err)
-	}
-
-	// Find severity_text column index from header.
-	if len(records) < 2 {
-		t.Fatalf("lite logs tsv has fewer than 2 rows (header + data)")
-	}
-	sevCol := -1
-	for i, h := range records[0] {
-		if h == "severity_text" {
-			sevCol = i
-			break
-		}
-	}
-	if sevCol < 0 {
-		t.Fatalf("severity_text column not found in lite logs header")
-	}
-
-	for _, row := range records[1:] {
-		sev := row[sevCol]
-		if sev == "INFO" || sev == "DEBUG" || sev == "TRACE" {
-			t.Errorf("lite logs contains unexpected severity %q", sev)
-		}
+	if _, err := os.Stat(filepath.Join(outDir, rel)); err == nil {
+		t.Errorf("unexpected file %s", rel)
 	}
 }

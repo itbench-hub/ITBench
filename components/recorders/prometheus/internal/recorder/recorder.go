@@ -19,26 +19,20 @@ import (
 	"github.com/prometheus/common/model"
 )
 
-// Run fetches firing alerts from Prometheus and writes them as JSON to outputDir.
+// Run exports every raw sample in the window (start, end] from Prometheus into outputDir, as gzip-compressed TSV:
+//
+//   - alerts.tsv.gz: the ALERTS series, pending and firing. A sample exists for each rule evaluation while an alert is
+//     active, so gaps between runs of samples show an alert that cleared and fired again.
+//   - metrics_pod/pod_<pod>.tsv.gz: every series of the given namespaces that has a pod label.
+//   - metrics_service/service_<service>.tsv.gz: the span metrics and Istio request metrics of the given namespaces.
+//
 // endpoint is the full HTTP URL of the Prometheus server (e.g. "http://prometheus:9090").
 // token is an optional Bearer token; pass empty string if not needed.
-// AlertSnapshot represents a point-in-time snapshot of an alert.
-type AlertSnapshot struct {
-	Labels      map[string]string `json:"labels"`
-	Annotations map[string]string `json:"annotations,omitempty"`
-	State       string            `json:"state"`
-	Value       string            `json:"value"`
-}
-
-// Run fetches alerts from Prometheus for the given timestamps and writes them as JSON to outputDir.
-// If timestamps is empty, it queries the ALERTS metric at the current time.
-// For every timestamp after the first, it also writes the pod and service metrics of namespaces
-// recorded since the first timestamp into outputDir/snapshots/<timestamp>.
-func Run(ctx context.Context, endpoint, token, outputDir string, namespaces []string, timestamps ...time.Time) error {
-	if len(timestamps) == 0 {
-		timestamps = []time.Time{time.Now().UTC()}
+func Run(ctx context.Context, endpoint, token, outputDir string, namespaces []string, start, end time.Time) error {
+	window := end.Sub(start)
+	if window <= 0 {
+		return fmt.Errorf("recording end %s is not after start %s", end.Format(time.RFC3339), start.Format(time.RFC3339))
 	}
-	startTime := timestamps[0]
 
 	client, err := prometheusapi.NewClient(prometheusapi.Config{
 		Address:      endpoint,
@@ -54,66 +48,48 @@ func Run(ctx context.Context, endpoint, token, outputDir string, namespaces []st
 		return fmt.Errorf("mkdir %s: %w", outputDir, err)
 	}
 
-	for i, ts := range timestamps {
-		slog.Info("exporting snapshot", "snapshot", ts.UTC().Format(time.RFC3339), "index", i+1, "total", len(timestamps))
-		if err := queryAndWriteSnapshot(ctx, api, ts, outputDir); err != nil {
-			return err
-		}
-		snapshotDir := filepath.Join(outputDir, "snapshots", ts.UTC().Format("2006-01-02T15-04-05.000000"))
-		if err := exportMetrics(ctx, api, snapshotDir, namespaces, startTime, ts); err != nil {
-			return err
-		}
+	if err := exportAlerts(ctx, api, outputDir, window, end); err != nil {
+		return err
 	}
-
-	return nil
+	return exportMetrics(ctx, api, outputDir, namespaces, window, end)
 }
 
-func queryAndWriteSnapshot(ctx context.Context, api prometheusv1.API, ts time.Time, outputDir string) error {
-	val, warnings, infos, err := api.Query(ctx, `ALERTS{alertstate="firing"}`, ts)
+// exportAlerts writes every sample of the ALERTS series in the window. The files are written lazily,
+// so a window without active alerts creates no file.
+func exportAlerts(ctx context.Context, api prometheusv1.API, baseDir string, window time.Duration, end time.Time) error {
+	matrix, err := queryMatrix(ctx, api, "ALERTS", window, end)
 	if err != nil {
-		return fmt.Errorf("query alerts at %s: %w", ts.Format(time.RFC3339), err)
-	}
-	if len(warnings) > 0 {
-		slog.Warn("query warnings", "warnings", warnings)
-	}
-	if len(infos) > 0 {
-		slog.Info("query infos", "infos", infos)
+		return err
 	}
 
-	var firing []AlertSnapshot
-	if vec, ok := val.(model.Vector); ok {
-		firing = make([]AlertSnapshot, 0, len(vec))
-		for _, sample := range vec {
-			labels := make(map[string]string, len(sample.Metric))
-			for k, v := range sample.Metric {
-				labels[string(k)] = string(v)
-			}
-			firing = append(firing, AlertSnapshot{
-				Labels: labels,
-				State:  labels["alertstate"],
-				Value:  sample.Value.String(),
-			})
+	alerts := tsvSet{}
+	defer alerts.close()
+
+	path := filepath.Join(baseDir, "alerts.tsv.gz")
+	for _, series := range matrix {
+		_, tags := splitMetric(series.Metric)
+		tagsJSON, err := json.Marshal(tags)
+		if err != nil {
+			return fmt.Errorf("encode alert labels: %w", err)
 		}
-	} else {
-		firing = []AlertSnapshot{}
+		for _, sample := range series.Values {
+			if err := alerts.write(
+				path,
+				[]string{"alert_name", "alert_state", "timestamp", "value", "tags"},
+				[]string{
+					tags["alertname"],
+					tags["alertstate"],
+					sample.Timestamp.Time().UTC().Format(sampleTimeFormat),
+					sample.Value.String(),
+					string(tagsJSON),
+				},
+			); err != nil {
+				return err
+			}
+		}
 	}
 
-	formattedTS := ts.UTC().Format("2006-01-02T15-04-05.000000")
-	path := filepath.Join(outputDir, fmt.Sprintf("alerts_at_%s.json", formattedTS))
-
-	f, err := os.Create(path)
-	if err != nil {
-		return fmt.Errorf("create %s: %w", path, err)
-	}
-	defer f.Close()
-
-	enc := json.NewEncoder(f)
-	enc.SetIndent("", "    ")
-	if err := enc.Encode(firing); err != nil {
-		return fmt.Errorf("encode alerts: %w", err)
-	}
-
-	slog.Info("wrote alerts", "timestamp", ts.Format(time.RFC3339), "file", path, "count", len(firing))
+	slog.Info("wrote alerts", "file", path, "series", len(matrix))
 	return nil
 }
 
@@ -150,14 +126,8 @@ var serviceQueries = []serviceQuery{
 }
 
 // exportMetrics writes the pod and service metrics of the given namespaces for the window
-// (start, ts] into baseDir. The files are written lazily, so series without samples create no file.
-func exportMetrics(ctx context.Context, api prometheusv1.API, baseDir string, namespaces []string, start, ts time.Time) error {
-	window := ts.Sub(start)
-	if window <= 0 {
-		slog.Info("skipping metrics, snapshot is not after the recording start", "timestamp", ts.Format(time.RFC3339))
-		return nil
-	}
-
+// (end-window, end] into baseDir. The files are written lazily, so series without samples create no file.
+func exportMetrics(ctx context.Context, api prometheusv1.API, baseDir string, namespaces []string, window time.Duration, ts time.Time) error {
 	for _, d := range []string{
 		filepath.Join(baseDir, "metrics_pod"),
 		filepath.Join(baseDir, "metrics_service"),
@@ -167,13 +137,10 @@ func exportMetrics(ctx context.Context, api prometheusv1.API, baseDir string, na
 		}
 	}
 
-	pods, filteredPods := tsvSet{}, tsvSet{}
-	services, filteredServices := tsvSet{}, tsvSet{}
+	pods, services := tsvSet{}, tsvSet{}
 	defer func() {
 		pods.close()
-		filteredPods.close()
 		services.close()
-		filteredServices.close()
 	}()
 
 	safeReplacer := strings.NewReplacer("/", "_", " ", "_")
@@ -187,24 +154,23 @@ func exportMetrics(ctx context.Context, api prometheusv1.API, baseDir string, na
 			name, tags := splitMetric(series.Metric)
 			pod := tags["pod"]
 			safePod := safeReplacer.Replace(pod)
-			isFiltered := strings.Contains(name, "cpu") || strings.Contains(name, "memory") || strings.Contains(name, "mem")
+			tagsJSON, err := json.Marshal(tags)
+			if err != nil {
+				return fmt.Errorf("encode labels of %s: %w", name, err)
+			}
 
 			for _, sample := range series.Values {
-				sampleTime := sample.Timestamp.Time().UTC().Format(sampleTimeFormat)
 				if err := pods.write(
 					filepath.Join(baseDir, "metrics_pod", fmt.Sprintf("pod_%s.tsv.gz", safePod)),
 					[]string{"metric_name", "timestamp", "value", "pod_name", "namespace", "tags"},
-					[]string{name, sampleTime, sample.Value.String(), pod, tags["namespace"], fmt.Sprintf("%v", tags)},
-				); err != nil {
-					return err
-				}
-				if !isFiltered {
-					continue
-				}
-				if err := filteredPods.write(
-					filepath.Join(baseDir, "metrics_pod", fmt.Sprintf("pod_%s_filtered.tsv.gz", safePod)),
-					[]string{"metric_name", "timestamp", "value", "pod_name", "namespace"},
-					[]string{name, sampleTime, sample.Value.String(), pod, tags["namespace"]},
+					[]string{
+						name,
+						sample.Timestamp.Time().UTC().Format(sampleTimeFormat),
+						sample.Value.String(),
+						pod,
+						tags["namespace"],
+						string(tagsJSON),
+					},
 				); err != nil {
 					return err
 				}
@@ -220,20 +186,23 @@ func exportMetrics(ctx context.Context, api prometheusv1.API, baseDir string, na
 			for _, series := range matrix {
 				name, tags := splitMetric(series.Metric)
 				service := tags[query.serviceKey]
+				tagsJSON, err := json.Marshal(tags)
+				if err != nil {
+					return fmt.Errorf("encode labels of %s: %w", name, err)
+				}
 
 				for _, sample := range series.Values {
-					sampleTime := sample.Timestamp.Time().UTC().Format(sampleTimeFormat)
 					if err := services.write(
 						filepath.Join(baseDir, "metrics_service", fmt.Sprintf("service_%s.tsv.gz", service)),
 						[]string{"metric_name", "timestamp", "value", "service_name", "namespace", "tags"},
-						[]string{name, sampleTime, sample.Value.String(), service, tags[query.namespaceKey], fmt.Sprintf("%v", tags)},
-					); err != nil {
-						return err
-					}
-					if err := filteredServices.write(
-						filepath.Join(baseDir, "metrics_service", fmt.Sprintf("service_%s_filtered.tsv.gz", service)),
-						[]string{"metric_name", "timestamp", "value", "service_name", "namespace"},
-						[]string{name, sampleTime, sample.Value.String(), service, tags[query.namespaceKey]},
+						[]string{
+							name,
+							sample.Timestamp.Time().UTC().Format(sampleTimeFormat),
+							sample.Value.String(),
+							service,
+							tags[query.namespaceKey],
+							string(tagsJSON),
+						},
 					); err != nil {
 						return err
 					}

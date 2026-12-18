@@ -14,7 +14,7 @@
     _target_container: >-
       {{
         faults_target_workload.resources[0].spec.template.spec.containers |
-        ansible.builtin.random(seed=itbench_randomizer_seeds.fault_injection)
+        ansible.builtin.random(seed=faults_random_injection_seed)
       }}
   block:
     - name: Create Kyverno policy requiring resource limits
@@ -24,8 +24,6 @@
           kind: NamespacedValidatingPolicy
           metadata:
             labels:
-              "app.kubernetes.io/managed-by": ansible
-              "app.kubernetes.io/part-of": itbench
               "itbench.io/layer": application
             name: require-container-limits
             namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"

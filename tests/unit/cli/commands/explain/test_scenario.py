@@ -11,13 +11,15 @@ from click.testing import CliRunner
 
 from itbench.cli.commands.explain.scenario import explain_scenario
 
+_FAULT = "crashing-kubernetes-workload-init-container"
+
 _SCENARIO: dict[str, Any] = {
     "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
     "faults": [
         {
             "injections": [
                 {
-                    "id": "crashing-kubernetes-workload-init-container",
+                    "id": _FAULT,
                     "targets": [
                         {
                             "kubernetes": {
@@ -32,58 +34,64 @@ _SCENARIO: dict[str, Any] = {
             ],
             "waitFor": {
                 "preInjection": [{"id": "pause-execution"}],
-                "postInjection": [{"id": "delete-workload-pods"}],
+                "postInjection": [
+                    {
+                        "id": "delete-workload-pods",
+                        "workload": {
+                            "apiVersion": "apps/v1",
+                            "kind": "Deployment",
+                            "name": "email",
+                            "namespace": "otel-demo",
+                        },
+                    }
+                ],
             },
         }
     ],
 }
 
 
-def _write_scenario(library: Path, scenario_id: str, scenario: dict[str, Any] | None = None) -> None:
-    directory = library / "scenarios" / scenario_id
+def _write_scenario(library_root: Path, scenario_id: str, scenario: dict[str, Any] | None = None) -> None:
+    directory = library_root / "library" / "scenarios" / scenario_id
     directory.mkdir(parents=True)
     (directory / "scenario.yaml").write_text(yaml.safe_dump(scenario or _SCENARIO), encoding="utf-8")
 
 
-def _invoke(library: Path, args: list[str]) -> Any:
-    return CliRunner().invoke(
-        explain_scenario,
-        args,
-        env={"ITBENCH_LIBRARY_PATH": str(library), "COLUMNS": "200"},
-    )
+def _invoke(args: list[str]) -> Any:
+    return CliRunner().invoke(explain_scenario, args, env={"COLUMNS": "200"})
 
 
-def test_explain_scenario_renders_header_and_faults(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
+def test_explain_scenario_renders_header_and_faults(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
 
-    result = _invoke(tmp_path, ["16"])
+    result = _invoke(["16"])
 
     assert result.exit_code == 0
     assert "SCENARIO" in result.output
     assert "Scenario 16" in result.output
     assert "sre" in result.output
     assert "opentelemetry-demo" in result.output
-    assert "crashing-kubernetes-workload-init-container" in result.output
+    assert _FAULT in result.output
     assert "Deployment recommendation (otel-demo)" in result.output
 
 
-def test_explain_scenario_renders_waiters(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
+def test_explain_scenario_renders_waiters(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
 
-    result = _invoke(tmp_path, ["16"])
+    result = _invoke(["16"])
 
     assert "pause-execution" in result.output
     assert "delete-workload-pods" in result.output
 
 
-def test_explain_scenario_hides_unused_waiter_columns(tmp_path: Path) -> None:
+def test_explain_scenario_hides_unused_waiter_columns(library_root: Path) -> None:
     scenario = {
         "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
-        "faults": [{"injections": [{"id": "some-fault"}]}],
+        "faults": [{"injections": [{"id": _FAULT}]}],
     }
-    _write_scenario(tmp_path, "16", scenario=scenario)
+    _write_scenario(library_root, "16", scenario=scenario)
 
-    result = _invoke(tmp_path, ["16"])
+    result = _invoke(["16"])
 
     assert result.exit_code == 0
     assert "Injection / targets" in result.output
@@ -91,35 +99,43 @@ def test_explain_scenario_hides_unused_waiter_columns(tmp_path: Path) -> None:
     assert "Wait after" not in result.output
 
 
-def test_explain_scenario_shows_only_used_waiter_column(tmp_path: Path) -> None:
+def test_explain_scenario_shows_only_used_waiter_column(library_root: Path) -> None:
     scenario = {
         "environment": {"applications": [], "domains": []},
-        "faults": [{"injections": [{"id": "some-fault"}], "waitFor": {"postInjection": [{"id": "pause-execution"}]}}],
+        "faults": [{"injections": [{"id": _FAULT}], "waitFor": {"postInjection": [{"id": "pause-execution"}]}}],
     }
-    _write_scenario(tmp_path, "16", scenario=scenario)
+    _write_scenario(library_root, "16", scenario=scenario)
 
-    result = _invoke(tmp_path, ["16"])
+    result = _invoke(["16"])
 
     assert "Wait after" in result.output
     assert "Wait before" not in result.output
 
 
-def test_explain_scenario_escapes_markup(tmp_path: Path) -> None:
+def test_explain_scenario_escapes_markup(library_root: Path) -> None:
+    target = {
+        "kubernetes": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": "[bold]recommendation[/bold]",
+            "namespace": "otel-demo",
+        }
+    }
     scenario = {
         "environment": {"applications": [], "domains": []},
-        "faults": [{"injections": [{"id": "[bold]some-fault[/bold]"}]}],
+        "faults": [{"injections": [{"id": _FAULT, "targets": [target]}]}],
     }
-    _write_scenario(tmp_path, "16", scenario=scenario)
+    _write_scenario(library_root, "16", scenario=scenario)
 
-    result = _invoke(tmp_path, ["16"])
+    result = _invoke(["16"])
 
-    assert "[bold]some-fault[/bold]" in result.output
+    assert "[bold]recommendation[/bold]" in result.output
 
 
-def test_explain_scenario_json_output(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
+def test_explain_scenario_json_output(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
 
-    result = _invoke(tmp_path, ["16", "--format", "json"])
+    result = _invoke(["16", "--format", "json"])
 
     assert result.exit_code == 0
     data = json.loads(result.output)
@@ -128,10 +144,10 @@ def test_explain_scenario_json_output(tmp_path: Path) -> None:
     assert "ground_truth" not in data
 
 
-def test_explain_scenario_yaml_output(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
+def test_explain_scenario_yaml_output(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
 
-    result = _invoke(tmp_path, ["16", "--format", "yaml"])
+    result = _invoke(["16", "--format", "yaml"])
 
     assert result.exit_code == 0
     data = yaml.safe_load(result.output)
@@ -139,50 +155,59 @@ def test_explain_scenario_yaml_output(tmp_path: Path) -> None:
     assert "ground_truth" not in data
 
 
-def test_explain_scenario_unknown_id(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
+def test_explain_scenario_unknown_id(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
 
-    result = _invoke(tmp_path, ["999"])
+    result = _invoke(["999"])
 
     assert result.exit_code == 1
     assert "not found" in result.output
     assert "itbench list scenarios" in result.output
 
 
-def test_explain_scenario_unknown_id_suggests_close_match(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
+def test_explain_scenario_unknown_id_suggests_close_match(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
 
-    result = _invoke(tmp_path, ["160"])
+    result = _invoke(["160"])
 
     assert result.exit_code == 1
     assert "Did you mean" in result.output
     assert "16" in result.output
 
 
-def test_explain_scenario_rejects_path_traversal(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
+def test_explain_scenario_rejects_path_traversal(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
 
-    result = _invoke(tmp_path, ["../.."])
+    result = _invoke(["../.."])
 
-    assert result.exit_code == 1
-    assert "not found" in result.output
+    assert result.exit_code == 2
 
 
-def test_explain_scenario_invalid_yaml(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
-    (tmp_path / "scenarios" / "16" / "scenario.yaml").write_text("a: [unclosed", encoding="utf-8")
+def test_explain_scenario_invalid_yaml(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
+    (library_root / "library" / "scenarios" / "16" / "scenario.yaml").write_text("a: [unclosed", encoding="utf-8")
 
-    result = _invoke(tmp_path, ["16"])
+    result = _invoke(["16"])
 
     assert result.exit_code == 1
     assert "Failed to parse scenario.yaml" in result.output
 
 
-def test_explain_scenario_non_mapping_yaml(tmp_path: Path) -> None:
-    _write_scenario(tmp_path, "16")
-    (tmp_path / "scenarios" / "16" / "scenario.yaml").write_text("- a\n- b\n", encoding="utf-8")
+def test_explain_scenario_non_mapping_yaml(library_root: Path) -> None:
+    _write_scenario(library_root, "16")
+    (library_root / "library" / "scenarios" / "16" / "scenario.yaml").write_text("- a\n- b\n", encoding="utf-8")
 
-    result = _invoke(tmp_path, ["16"])
+    result = _invoke(["16"])
 
     assert result.exit_code == 1
     assert "must contain a YAML mapping" in result.output
+
+
+def test_explain_scenario_unknown_fault(library_root: Path) -> None:
+    scenario = {"environment": {}, "faults": [{"injections": [{"id": "not-in-library"}]}]}
+    _write_scenario(library_root, "16", scenario=scenario)
+
+    result = _invoke(["16"])
+
+    assert result.exit_code == 1
+    assert "Unknown fault 'not-in-library'" in result.output

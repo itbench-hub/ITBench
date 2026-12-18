@@ -4,9 +4,9 @@ from typing import Any
 
 import click
 
-from itbench.cli.render import Column, format_option, render_rows, warn_skipped_scenario
-from itbench.paths import repository
-from itbench.utils.scenarios import load_scenario_docs, summarize_scenario
+from itbench.cli.options import format_option
+from itbench.cli.render import Column, render_rows, warn_skipped_scenario
+from itbench.library.scenario import scenario_library
 
 _COLUMNS = [
     Column("id", "ID", style="cyan", no_wrap=True),
@@ -21,8 +21,7 @@ _COLUMNS = [
 def list_scenarios(output_format: str) -> None:
     """List all benchmark scenarios."""
     rows: list[dict[str, Any]] = [
-        summarize_scenario(scenario_id, data)
-        for scenario_id, data in load_scenario_docs(repository.scenarios, on_error=warn_skipped_scenario)
+        scenario.summary() for scenario in scenario_library.scenarios(on_error=warn_skipped_scenario)
     ]
 
     render_rows(

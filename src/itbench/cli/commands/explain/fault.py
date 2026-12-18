@@ -1,19 +1,19 @@
 """Explain fault sub-command for ITBench."""
 
 import re
-import textwrap
 
-from typing import Any, get_args
+from typing import Any
 
 import click
-import yaml
 
 from rich.markup import escape
 from rich.panel import Panel
 
-from itbench.cli.render import console, detail_format_option, emit_structured, exit_not_found
-from itbench.models.fault import FAULT_CATALOG, Fault
-from itbench.models.kubernetes import KubernetesObject, KubernetesObjects
+from itbench.cli.options import detail_format_option
+from itbench.cli.render import console, emit_structured, exit_not_found, print_yaml
+from itbench.library.fault import fault_library
+from itbench.models.entries.fault import ITBenchLibraryFaultEntry
+from itbench.models.kubernetes import KUBERNETES_OBJECT_CLASSES
 
 
 def _placeholder_name(class_name: str) -> str:
@@ -27,14 +27,9 @@ def _placeholder_name(class_name: str) -> str:
     return f"<{kebab}-name>"
 
 
-_KUBERNETES_OBJECT_CLASSES: dict[str, type[KubernetesObject]] = {
-    cls.__name__: cls for cls in get_args(get_args(KubernetesObjects)[0])
-}
-
-
 def _target_example(class_name: str) -> dict[str, Any] | None:
     """Build an example ``kubernetes`` target for a KubernetesObject class name."""
-    cls = _KUBERNETES_OBJECT_CLASSES.get(class_name)
+    cls = KUBERNETES_OBJECT_CLASSES.get(class_name)
     if cls is None:
         return None
 
@@ -50,13 +45,7 @@ def _target_example(class_name: str) -> dict[str, Any] | None:
     return {"kubernetes": target}
 
 
-def _print_yaml(data: object) -> None:
-    """Print *data* as an indented YAML block without Rich markup interpretation."""
-    text = yaml.safe_dump(data, sort_keys=False, default_flow_style=False).rstrip()
-    console.print(textwrap.indent(text, "  "), markup=False, highlight=False, soft_wrap=True)
-
-
-def _render_status(fault: Fault) -> None:
+def _render_status(fault: ITBenchLibraryFaultEntry) -> None:
     if fault.status is None:
         return
 
@@ -75,7 +64,7 @@ def _render_status(fault: Fault) -> None:
     console.print()
 
 
-def _render_fault(slug: str, fault: Fault) -> None:
+def _render_fault(slug: str, fault: ITBenchLibraryFaultEntry) -> None:
     """Render a fault as a Rich man-page."""
     console.print()
     console.print(
@@ -117,7 +106,7 @@ def _render_fault(slug: str, fault: Fault) -> None:
     example = {"faults": [{"injections": [{"id": slug, "targets": targets}]}]}
     console.print("[bold]SCENARIO YAML EXAMPLE[/bold]")
     console.print("  # In library/scenarios/<id>/scenario.yaml", markup=False)
-    _print_yaml(example)
+    print_yaml(example)
     console.print()
 
     if fault.resources:
@@ -132,9 +121,9 @@ def _render_fault(slug: str, fault: Fault) -> None:
 @detail_format_option
 def explain_fault(slug: str, output_format: str) -> None:
     """Print a formatted man-page for a fault."""
-    fault = FAULT_CATALOG.get(slug)
+    fault = fault_library.get(slug)
     if fault is None:
-        exit_not_found("Fault", slug, FAULT_CATALOG, "itbench list faults")
+        exit_not_found("Fault", slug, fault_library, "itbench list faults")
 
     if output_format != "text":
         emit_structured(fault.model_dump(mode="json"), output_format)

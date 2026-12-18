@@ -8,7 +8,8 @@ from dataclasses import dataclass
 
 import click
 
-from itbench.cli.render import Column, console, format_option, render_rows
+from itbench.cli.options import format_option
+from itbench.cli.render import Column, console, render_rows
 
 GIB = 1024**3
 

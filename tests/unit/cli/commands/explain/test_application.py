@@ -7,22 +7,22 @@ import yaml
 from click.testing import CliRunner
 
 from itbench.cli.commands.explain.application import explain_application
-from itbench.models.application import APPLICATION_CATALOG
+from itbench.library.application import application_library
 
 
 def test_explain_application_known_slug() -> None:
     runner = CliRunner()
-    slug = next(iter(APPLICATION_CATALOG))
+    slug = next(iter(application_library))
 
     result = runner.invoke(explain_application, [slug])
 
     assert result.exit_code == 0
-    assert APPLICATION_CATALOG[slug].name in result.output
+    assert application_library[slug].name in result.output
 
 
 def test_explain_application_shows_sections() -> None:
     runner = CliRunner()
-    slug = next(iter(APPLICATION_CATALOG))
+    slug = next(iter(application_library))
 
     result = runner.invoke(explain_application, [slug])
 
@@ -32,7 +32,7 @@ def test_explain_application_shows_sections() -> None:
 
 
 def test_explain_application_example_references_slug() -> None:
-    slug = next(iter(APPLICATION_CATALOG))
+    slug = next(iter(application_library))
 
     result = CliRunner().invoke(explain_application, [slug], env={"COLUMNS": "200"})
 
@@ -41,7 +41,7 @@ def test_explain_application_example_references_slug() -> None:
 
 
 def test_explain_application_shows_aliases_when_present() -> None:
-    slug, entry = next((s, e) for s, e in APPLICATION_CATALOG.items() if e.aliases)
+    slug, entry = next((s, e) for s, e in application_library.items() if e.aliases)
 
     result = CliRunner().invoke(explain_application, [slug], env={"COLUMNS": "200"})
 
@@ -50,18 +50,18 @@ def test_explain_application_shows_aliases_when_present() -> None:
 
 
 def test_explain_application_json_output() -> None:
-    slug = next(iter(APPLICATION_CATALOG))
+    slug = next(iter(application_library))
 
     result = CliRunner().invoke(explain_application, [slug, "--format", "json"])
 
     assert result.exit_code == 0
     data = json.loads(result.output)
     assert data["id"] == slug
-    assert data["name"] == APPLICATION_CATALOG[slug].name
+    assert data["name"] == application_library[slug].name
 
 
 def test_explain_application_yaml_output() -> None:
-    slug = next(iter(APPLICATION_CATALOG))
+    slug = next(iter(application_library))
 
     result = CliRunner().invoke(explain_application, [slug, "--format", "yaml"])
 
@@ -80,7 +80,7 @@ def test_explain_application_unknown_slug() -> None:
 
 
 def test_explain_application_unknown_slug_suggests_close_match() -> None:
-    slug = next(iter(APPLICATION_CATALOG))
+    slug = next(iter(application_library))
 
     result = CliRunner().invoke(explain_application, [slug[:-1]])
 

@@ -2,10 +2,11 @@
 
 import io
 
+from pathlib import Path
+
 import pytest
 
-from itbench.models.application import APPLICATION_CATALOG
-from itbench.models.fault import FAULT_CATALOG
+SOURCE_CHECKOUT = Path(__file__).resolve().parents[2]
 
 
 class _TerminalInput(io.BytesIO):
@@ -15,15 +16,30 @@ class _TerminalInput(io.BytesIO):
         return True
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _preload_catalogs() -> None:
-    """Load the lazy catalogs from the real library before any test overrides ITBENCH_LIBRARY_PATH.
+@pytest.fixture
+def library_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temporary repository whose fault and application libraries are those of the source checkout.
 
-    The catalogs are cached on first access, so a test that points ITBENCH_LIBRARY_PATH at a temporary
-    directory must not be the first to touch them.
+    ``ITBENCH_REPOSITORY_PATH`` points at it, so a test can write its own scenarios into
+    ``<root>/library/scenarios`` and they still validate against real fault and application ids.
     """
-    len(FAULT_CATALOG)
-    len(APPLICATION_CATALOG)
+    root = tmp_path / "repository"
+    (root / "library").mkdir(parents=True)
+    for name in ("faults", "applications"):
+        (root / "library" / name).symlink_to(SOURCE_CHECKOUT / "library" / name, target_is_directory=True)
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(root))
+    return root
+
+
+@pytest.fixture(autouse=True)
+def _isolated_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep ``~/.itbench`` and the trial selection of the environment out of every test.
+
+    The workspace lives under ``$HOME``, so commands that write to it would otherwise write to the real home directory.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("ITBENCH_RUN_ID", "ITBENCH_SCENARIO", "ITBENCH_TRIAL"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

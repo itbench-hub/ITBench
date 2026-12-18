@@ -1,8 +1,8 @@
 """Tests for itbench generate variables aws."""
 
 import io
-import os
 
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -10,14 +10,12 @@ import pytest
 
 from click.testing import CliRunner
 
+from itbench.ansible import AnsibleVault
 from itbench.cli.commands.generate.variables.aws import (
     _build_doc,
     variables_aws_command,
 )
-
-# ---------------------------------------------------------------------------
-# _build_doc
-# ---------------------------------------------------------------------------
+from itbench.workspace import ITBenchWorkspace
 
 _CREDS = {
     "aws_region": "us-east-1",
@@ -26,22 +24,30 @@ _CREDS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def vault_workspace(tmp_path: Path) -> Iterator[ITBenchWorkspace]:
+    """Replace the vault of the command with one on a temporary workspace that has a password."""
+    workspace = ITBenchWorkspace(tmp_path / "workspace")
+    workspace.passwords.create_ansible_vault()
+    with patch("itbench.cli.commands.generate.variables.aws.vault", AnsibleVault(workspace)):
+        yield workspace
+
+
+# ---------------------------------------------------------------------------
+# _build_doc
+# ---------------------------------------------------------------------------
+
+
 def test_build_doc_region_is_plaintext() -> None:
-    with patch("itbench.cli.commands.generate.variables.aws.resolve_vault_password", return_value="vaultpass"):
-        doc = _build_doc(_CREDS)
-    assert doc["aws_region"] == "us-east-1"
+    assert _build_doc(_CREDS)["aws_region"] == "us-east-1"
 
 
 def test_build_doc_access_key_id_is_encrypted() -> None:
-    with patch("itbench.cli.commands.generate.variables.aws.resolve_vault_password", return_value="vaultpass"):
-        doc = _build_doc(_CREDS)
-    assert "$ANSIBLE_VAULT;" in doc["aws_access_key_id"]
+    assert "$ANSIBLE_VAULT;" in _build_doc(_CREDS)["aws_access_key_id"]
 
 
 def test_build_doc_secret_access_key_is_encrypted() -> None:
-    with patch("itbench.cli.commands.generate.variables.aws.resolve_vault_password", return_value="vaultpass"):
-        doc = _build_doc(_CREDS)
-    assert "$ANSIBLE_VAULT;" in doc["aws_secret_access_key"]
+    assert "$ANSIBLE_VAULT;" in _build_doc(_CREDS)["aws_secret_access_key"]
 
 
 # ---------------------------------------------------------------------------
@@ -69,10 +75,7 @@ def _mock_prompts(
 def test_command_writes_aws_yaml_to_the_repository_group_vars(output: Path) -> None:
     runner = CliRunner()
 
-    with (
-        patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q,
-        patch("itbench.cli.commands.generate.variables.aws.resolve_vault_password", return_value="vaultpass"),
-    ):
+    with patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q:
         _mock_prompts(mock_q)
 
         result = runner.invoke(variables_aws_command, [])
@@ -97,10 +100,7 @@ def test_command_does_not_accept_an_output_path(output: Path) -> None:
 def test_command_starts_with_yaml_document_marker(output: Path) -> None:
     runner = CliRunner()
 
-    with (
-        patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q,
-        patch("itbench.cli.commands.generate.variables.aws.resolve_vault_password", return_value="vaultpass"),
-    ):
+    with patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q:
         _mock_prompts(mock_q, region="eu-west-1")
         runner.invoke(variables_aws_command, [])
 
@@ -112,10 +112,7 @@ def test_command_overwrites_existing_file_with_yes(output: Path) -> None:
     output.write_text("---\naws_region: old-region\n", encoding="utf-8")
     runner = CliRunner()
 
-    with (
-        patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q,
-        patch("itbench.cli.commands.generate.variables.aws.resolve_vault_password", return_value="vaultpass"),
-    ):
+    with patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q:
         _mock_prompts(mock_q, region="us-west-2", key_id="AKIANEW", secret="newsecret")  # pragma: allowlist secret
         runner.invoke(variables_aws_command, ["--yes"])
 
@@ -131,7 +128,6 @@ def test_command_overwrites_existing_file_when_confirmed(output: Path, terminal_
 
     with (
         patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q,
-        patch("itbench.cli.commands.generate.variables.aws.resolve_vault_password", return_value="vaultpass"),
         patch("itbench.cli.render.questionary.confirm") as mock_confirm,
     ):
         mock_confirm.return_value.ask.return_value = True
@@ -179,18 +175,15 @@ def test_command_requires_yes_to_overwrite_without_terminal(output: Path) -> Non
     assert output.read_text(encoding="utf-8") == "---\naws_region: old-region\n"
 
 
-def test_command_fails_when_no_vault_password_source(output: Path) -> None:
+def test_command_fails_when_there_is_no_vault_password(output: Path, vault_workspace: ITBenchWorkspace) -> None:
+    vault_workspace.passwords.ansible_vault.unlink()
     runner = CliRunner()
 
-    env = {k: v for k, v in os.environ.items() if k != "ANSIBLE_VAULT_PASSWORD_FILE"}
-    with (
-        patch.dict(os.environ, env, clear=True),
-        patch("itbench.utils.ansible_vault.DEFAULT_VAULT_PASSWORD_FILE", None),
-        patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q,
-    ):
+    with patch("itbench.cli.commands.generate.variables.aws.questionary") as mock_q:
         _mock_prompts(mock_q)
         result = runner.invoke(variables_aws_command, [])
 
     assert result.exit_code != 0
-    assert "No Ansible Vault password source found" in result.output
+    assert "Ansible Vault password file not found" in result.output
+    assert "itbench generate passwords ansible-vault" in result.output
     assert not output.exists()

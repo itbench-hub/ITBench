@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -56,24 +55,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	intervalRaw := os.Getenv("RECORDING_INTERVAL_SECONDS")
-	if intervalRaw == "" {
-		slog.Error("RECORDING_INTERVAL_SECONDS environment variable is not set")
-		os.Exit(1)
-	}
-
-	intervalSeconds, err := strconv.Atoi(intervalRaw)
-	if err != nil || intervalSeconds <= 0 {
-		slog.Error("RECORDING_INTERVAL_SECONDS must be a positive integer", "raw", intervalRaw, "err", err)
-		os.Exit(1)
-	}
-	interval := time.Duration(intervalSeconds) * time.Second
-
-	var timestamps []time.Time
-	for t := start.UTC(); !t.After(end.UTC()); t = t.Add(interval) {
-		timestamps = append(timestamps, t)
-	}
-
 	// NAMESPACES is a comma-separated list, e.g. "otel-demo".
 	var namespaces []string
 	for _, ns := range strings.Split(os.Getenv("NAMESPACES"), ",") {
@@ -86,11 +67,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	slog.Info("starting prometheus burst recorder", "snapshots_count", len(timestamps), "output_dir", outputDir, "namespaces", namespaces)
+	slog.Info("starting prometheus recorder", "output_dir", outputDir, "namespaces", namespaces, "start", start.UTC(), "end", end.UTC())
 
-	if err := recorder.Run(context.Background(), endpoint, token, outputDir, namespaces, timestamps...); err != nil {
+	if err := recorder.Run(context.Background(), endpoint, token, outputDir, namespaces, start.UTC(), end.UTC()); err != nil {
 		slog.Error("recorder failed", "err", err)
 		os.Exit(1)
 	}
-	slog.Info("prometheus burst recording completed successfully")
+	slog.Info("prometheus recording completed successfully")
 }

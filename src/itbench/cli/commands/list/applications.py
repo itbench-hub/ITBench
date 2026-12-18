@@ -3,8 +3,10 @@
 import click
 
 from itbench.cli.commands.list._usage import USAGE_COLUMN, add_usage, usage_option
-from itbench.cli.render import Column, format_option, render_rows
-from itbench.models.application import APPLICATION_CATALOG
+from itbench.cli.options import format_option
+from itbench.cli.render import Column, render_rows
+from itbench.library.application import application_library
+from itbench.statistics import ITBenchUsageSubject
 
 _COLUMNS = [
     Column("slug", "Slug", style="cyan", no_wrap=True),
@@ -27,11 +29,11 @@ def list_applications(platform: str | None, show_usage: bool, output_format: str
             "platforms": list(entry.platforms),
             "authors": list(entry.authors),
         }
-        for slug, entry in sorted(APPLICATION_CATALOG.items())
+        for slug, entry in sorted(application_library.items())
         if not platform or platform in entry.platforms
     ]
     if show_usage:
-        add_usage(rows, "slug", "applications")
+        add_usage(rows, "slug", ITBenchUsageSubject.APPLICATIONS)
 
     render_rows(
         rows,

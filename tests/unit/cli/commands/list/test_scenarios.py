@@ -4,24 +4,24 @@ import json
 
 from pathlib import Path
 
-import pytest
 import yaml
 
 from click.testing import CliRunner
 
 from itbench.cli.commands.list.scenarios import list_scenarios
 
+_FAULT = "scaled-to-zero-kubernetes-workload"
 
-def _write_scenario(library: Path, name: str, data: dict | None, raw: str | None = None) -> None:
-    scenario_dir = library / "scenarios" / name
+
+def _write_scenario(library_root: Path, name: str, data: dict | None, raw: str | None = None) -> None:
+    scenario_dir = library_root / "library" / "scenarios" / name
     scenario_dir.mkdir(parents=True)
     content = raw if raw is not None else yaml.dump(data)
     (scenario_dir / "scenario.yaml").write_text(content, encoding="utf-8")
 
 
-def test_list_scenarios_empty_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "scenarios").mkdir()
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
+def test_list_scenarios_empty_directory(library_root: Path) -> None:
+    (library_root / "library" / "scenarios").mkdir()
 
     result = CliRunner().invoke(list_scenarios, [])
 
@@ -29,38 +29,35 @@ def test_list_scenarios_empty_directory(tmp_path: Path, monkeypatch: pytest.Monk
     assert "No scenarios found" in result.output
 
 
-def test_list_scenarios_shows_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_list_scenarios_shows_entries(library_root: Path) -> None:
     _write_scenario(
-        tmp_path,
+        library_root,
         "1",
         {
             "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
-            "faults": [{"injections": [{"id": "scaled-to-zero-kubernetes-workload"}]}],
+            "faults": [{"injections": [{"id": _FAULT}]}],
         },
     )
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
 
     result = CliRunner().invoke(list_scenarios, [], env={"COLUMNS": "300"})
 
     assert result.exit_code == 0
     assert "opentelemetry-demo" in result.output
-    assert "scaled-to-zero-kubernetes-workload" in result.output
+    assert _FAULT in result.output
     assert "1 scenario(s) found" in result.output
 
 
-def test_list_scenarios_sorted_numerically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_list_scenarios_sorted_numerically(library_root: Path) -> None:
     for name in ("10", "2", "1"):
-        _write_scenario(tmp_path, name, {"environment": {}})
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
+        _write_scenario(library_root, name, {"environment": {}, "faults": []})
 
     result = CliRunner().invoke(list_scenarios, ["--format", "json"])
 
     assert [row["id"] for row in json.loads(result.output)] == ["1", "2", "10"]
 
 
-def test_list_scenarios_reports_malformed_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _write_scenario(tmp_path, "1", None, raw=": invalid: yaml: [")
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
+def test_list_scenarios_reports_malformed_yaml(library_root: Path) -> None:
+    _write_scenario(library_root, "1", None, raw=": invalid: yaml: [")
 
     result = CliRunner().invoke(list_scenarios, [])
 
@@ -69,9 +66,8 @@ def test_list_scenarios_reports_malformed_yaml(tmp_path: Path, monkeypatch: pyte
     assert "No scenarios found" in result.output
 
 
-def test_list_scenarios_reports_empty_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _write_scenario(tmp_path, "1", None, raw="")
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
+def test_list_scenarios_reports_empty_file(library_root: Path) -> None:
+    _write_scenario(library_root, "1", None, raw="")
 
     result = CliRunner().invoke(list_scenarios, [])
 
@@ -79,28 +75,36 @@ def test_list_scenarios_reports_empty_file(tmp_path: Path, monkeypatch: pytest.M
     assert "Skipped scenario 1" in result.output
 
 
-def test_list_scenarios_json_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_list_scenarios_reports_unknown_fault(library_root: Path) -> None:
+    _write_scenario(library_root, "1", {"environment": {}, "faults": [{"injections": [{"id": "not-in-library"}]}]})
+
+    result = CliRunner().invoke(list_scenarios, [], env={"COLUMNS": "300"})
+
+    assert result.exit_code == 0
+    assert "Skipped scenario 1" in result.output
+    assert "No scenarios found" in result.output
+
+
+def test_list_scenarios_json_output(library_root: Path) -> None:
     _write_scenario(
-        tmp_path,
+        library_root,
         "7",
         {
             "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
-            "faults": [{"injections": [{"id": "some-fault"}]}],
+            "faults": [{"injections": [{"id": _FAULT}]}],
         },
     )
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
 
     result = CliRunner().invoke(list_scenarios, ["--format", "json"])
 
     assert result.exit_code == 0
     assert json.loads(result.output) == [
-        {"id": "7", "domains": ["sre"], "applications": ["opentelemetry-demo"], "faults": ["some-fault"]},
+        {"id": "7", "domains": ["sre"], "applications": ["opentelemetry-demo"], "faults": [_FAULT]},
     ]
 
 
-def test_list_scenarios_yaml_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _write_scenario(tmp_path, "7", {"environment": {"domains": ["sre"]}})
-    monkeypatch.setenv("ITBENCH_LIBRARY_PATH", str(tmp_path))
+def test_list_scenarios_yaml_output(library_root: Path) -> None:
+    _write_scenario(library_root, "7", {"environment": {"domains": ["sre"]}, "faults": []})
 
     result = CliRunner().invoke(list_scenarios, ["--format", "yaml"])
 
