@@ -26,7 +26,7 @@ from itbench.models.entries.fault import ITBenchLibraryFaultEntry, Signals
 from itbench.models.kubernetes import KubernetesObject
 from itbench.models.records import ground_truth, injection_record
 
-SNAPSHOTS_DIRECTORY = Path("itbench-clickhouse-records") / "records" / "snapshots"
+RECORDS_DIRECTORY = Path("itbench-clickhouse-records") / "records"
 TOPOLOGY_FILE = "k8s_topology_objects.tsv.gz"
 
 # Fields that vary between runs or change on every rollout. Decided in ground-truth-plan.md, section 3.
@@ -88,9 +88,8 @@ class TopologyRow:
 
 @dataclass(frozen=True)
 class Topology:
-    """The rows of the last topology snapshot, grouped by object."""
+    """The rows of the topology dump, grouped by object."""
 
-    snapshot: str
     newest_row_at: datetime | None
     rows: dict[ObjectKey, list[TopologyRow]]
 
@@ -392,14 +391,10 @@ class ITBenchGroundTruthGenerator:
 
     @cached_property
     def topology(self) -> Topology:
-        """The topology rows of the last snapshot. Each snapshot repeats the rows of the earlier ones."""
-        snapshots = self._directory / SNAPSHOTS_DIRECTORY
-        names = sorted(path.name for path in snapshots.iterdir() if path.is_dir()) if snapshots.is_dir() else []
-        if not names:
-            raise ITBenchGroundTruthGeneratorError(f"No topology snapshot found in {snapshots}.")
-        path = snapshots / names[-1] / TOPOLOGY_FILE
+        """The topology rows of the full dump that the recorder wrote, every row up to its end time."""
+        path = self._directory / RECORDS_DIRECTORY / TOPOLOGY_FILE
         if not path.is_file():
-            raise ITBenchGroundTruthGeneratorError(f"The last topology snapshot has no {TOPOLOGY_FILE}: {path}.")
+            raise ITBenchGroundTruthGeneratorError(f"No topology file found at {path}.")
 
         csv.field_size_limit(2**30)
         rows: dict[ObjectKey, list[TopologyRow]] = defaultdict(list)
@@ -422,7 +417,7 @@ class ITBenchGroundTruthGenerator:
                 newest = time if newest is None else max(newest, time)
         for key_rows in rows.values():
             key_rows.sort(key=lambda row: row.time)
-        return Topology(snapshot=names[-1], newest_row_at=newest, rows=dict(rows))
+        return Topology(newest_row_at=newest, rows=dict(rows))
 
     @cached_property
     def _named_objects(self) -> set[ObjectKey]:
@@ -445,7 +440,7 @@ class ITBenchGroundTruthGenerator:
         topology = self.topology
         return ground_truth.ITBenchScenarioGroundTruth(
             injections=[self._derive_injection(injection, group) for group in groups for injection in group.injections],
-            source=ground_truth.Source(snapshot=topology.snapshot, newest_row_at=topology.newest_row_at),
+            source=ground_truth.Source(newest_row_at=topology.newest_row_at),
         )
 
     def _read_run(self, directory: Path) -> injection_record.RecordedRun:

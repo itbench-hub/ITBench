@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from itbench.ground_truth import (
-    SNAPSHOTS_DIRECTORY,
+    RECORDS_DIRECTORY,
     TOPOLOGY_FILE,
     ITBenchGroundTruthGenerator,
     ITBenchGroundTruthGeneratorError,
@@ -25,8 +25,6 @@ from itbench.models.records.ground_truth import (
     SolutionRating,
     SolutionStrategy,
 )
-
-SNAPSHOT = "2026-12-09T15-46-17.000000"
 
 # Every injection of the fixtures starts at 15:36:18, ends at 15:36:21 and writes its entries at 15:36:20.5. The group
 # ends at 15:36:40, when its latest summary ended. Row times are written the way the recorder writes them: Go's %v
@@ -154,9 +152,9 @@ def write_waiter(
         write_json(directory / f"{number}-entry.json", item)
 
 
-def write_topology(root: Path, rows: list[tuple[str, str, dict[str, Any]]], snapshot: str = SNAPSHOT) -> None:
-    """Write a topology snapshot. Each row is a time, a type (ADDED, MODIFIED or DELETED) and an object."""
-    directory = root / SNAPSHOTS_DIRECTORY / snapshot
+def write_topology(root: Path, rows: list[tuple[str, str, dict[str, Any]]]) -> None:
+    """Write the topology dump. Each row is a time, a type (ADDED, MODIFIED or DELETED) and an object."""
+    directory = root / RECORDS_DIRECTORY
     directory.mkdir(parents=True, exist_ok=True)
     with gzip.open(directory / TOPOLOGY_FILE, "wt", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=_COLUMNS, delimiter="\t", restval="")
@@ -688,18 +686,11 @@ def test_faulted_object_missing_from_the_topology_has_no_changes_or_solutions(tm
     assert (ghost.changes, ghost.unmatched_paths, injection.solutions) == ([], [REPLICAS], [])
 
 
-def test_only_the_last_snapshot_is_read(tmp_path: Path) -> None:
+def test_the_topology_file_in_the_records_directory_is_read(tmp_path: Path) -> None:
     scale_checkout_to_zero(tmp_path)
-    # An earlier snapshot is a subset of the last one. It must not be read, whatever it holds.
-    write_topology(
-        tmp_path,
-        [(BEFORE, "ADDED", workload("checkout", replicas=5))],
-        snapshot="2026-12-09T15-31-17.000000",
-    )
 
     ground_truth = derive_ground_truth(tmp_path)
 
-    assert ground_truth.source.snapshot == SNAPSHOT
     assert ground_truth.source.newest_row_at == datetime(2026, 12, 9, 15, 36, 21, 200000, tzinfo=UTC)
     [checkout] = ground_truth.injections[0].entities.faulted.kubernetes
     assert checkout.changes[0].before == 1
@@ -1043,25 +1034,16 @@ def test_an_entry_with_an_unknown_key_fails(tmp_path: Path) -> None:
         derive_ground_truth(tmp_path)
 
 
-def test_no_snapshot_fails(tmp_path: Path) -> None:
+def test_missing_topology_file_fails(tmp_path: Path) -> None:
     write_group(tmp_path)
     write_injection(tmp_path, "scaled-to-zero-kubernetes-workload")
 
-    with pytest.raises(ITBenchGroundTruthGeneratorError, match="No topology snapshot found"):
-        derive_ground_truth(tmp_path)
-
-
-def test_last_snapshot_without_the_topology_file_fails(tmp_path: Path) -> None:
-    write_group(tmp_path)
-    write_injection(tmp_path, "scaled-to-zero-kubernetes-workload")
-    (tmp_path / SNAPSHOTS_DIRECTORY / SNAPSHOT).mkdir(parents=True)
-
-    with pytest.raises(ITBenchGroundTruthGeneratorError, match="has no k8s_topology_objects"):
+    with pytest.raises(ITBenchGroundTruthGeneratorError, match=r"No topology file found at .*k8s_topology_objects"):
         derive_ground_truth(tmp_path)
 
 
 def test_unreadable_row_fails_with_its_line_number(tmp_path: Path) -> None:
-    directory = tmp_path / SNAPSHOTS_DIRECTORY / SNAPSHOT
+    directory = tmp_path / RECORDS_DIRECTORY
     directory.mkdir(parents=True)
     with gzip.open(directory / TOPOLOGY_FILE, "wt", encoding="utf-8") as handle:
         handle.write("Timestamp\tBody\n2026-12-09 15:15:47 +0000 UTC\tnot json\n")

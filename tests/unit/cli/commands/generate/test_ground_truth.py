@@ -14,12 +14,11 @@ import yaml
 from click.testing import CliRunner
 
 from itbench.cli.commands.generate.ground_truth import generate_ground_truth_command
-from itbench.ground_truth import SNAPSHOTS_DIRECTORY, TOPOLOGY_FILE
+from itbench.ground_truth import RECORDS_DIRECTORY, TOPOLOGY_FILE
 from itbench.models.records.ground_truth import ITBenchScenarioGroundTruth
 from itbench.run import ITBenchRun
 from itbench.workspace import workspace
 
-SNAPSHOT = "2026-12-09T15-46-17.000000"
 BEFORE = "2026-12-09 15:15:47.53 +0000 UTC"
 AFTER = "2026-12-09 15:36:21.2 +0000 UTC"
 FAULT_ID = "scaled-to-zero-kubernetes-workload"
@@ -58,7 +57,7 @@ def _write_injection(root: Path, entry: dict[str, Any] | None, fault_id: str = F
 
 
 def _write_topology(root: Path, rows: list[tuple[str, str, dict[str, Any]]]) -> None:
-    directory = root / SNAPSHOTS_DIRECTORY / SNAPSHOT
+    directory = root / RECORDS_DIRECTORY
     directory.mkdir(parents=True, exist_ok=True)
     with gzip.open(directory / TOPOLOGY_FILE, "wt", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=["Timestamp", "Body"], delimiter="\t")
@@ -100,7 +99,7 @@ def test_writes_one_ground_truth_file_into_the_trial_directory(trial_directory: 
     assert result.exit_code == 0
     assert "Generated ground truth for 1 injection(s)" in result.output
     ground_truth = _load(trial_directory / "ground-truth.yaml")
-    assert ground_truth.source.snapshot == SNAPSHOT
+    assert ground_truth.source.newest_row_at is not None
     [injection] = ground_truth.injections
     [checkout] = injection.entities.faulted.kubernetes
     assert [change.path for change in checkout.changes] == ["$.spec.replicas"]

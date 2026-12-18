@@ -52,8 +52,8 @@ During the `install` stage of the scenario lifecycle:
 ### 2. Export Phase
 
 During the `export` stage:
-- The ClickHouse data recorder queries `kubernetes.topology` and `kubernetes.topology_graph` filtered between `RECORDING_START_TIMESTAMP` and `RECORDING_END_TIMESTAMP`.
-- It exports the snapshot rows to `snapshots/<timestamp>/k8s_topology_objects.tsv.gz` and `snapshots/<timestamp>/k8s_topology_graph.tsv.gz`.
+- The ClickHouse data recorder queries `kubernetes.topology` and `kubernetes.topology_graph` for every row up to `RECORDING_END_TIMESTAMP`. There is no lower bound.
+- It writes the raw dump of the rows to `k8s_topology_objects.tsv.gz` and `k8s_topology_graph.tsv.gz` directly in its output directory.
 
 ### 3. Teardown Phase
 

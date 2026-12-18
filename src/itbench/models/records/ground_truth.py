@@ -337,10 +337,7 @@ class Source(BaseModel):
 
     newest_row_at: datetime | None = Field(
         default=None,
-        description="Time of the newest topology row in the snapshot, to show how far the snapshot trails the export.",
-    )
-    snapshot: str = Field(
-        description="Name of the topology snapshot that was read, the last one in the export.",
+        description="Time of the newest topology row in the export, to show how far the export trails the trial.",
     )
 
 

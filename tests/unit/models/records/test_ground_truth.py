@@ -1,5 +1,7 @@
 """Tests for ITBenchScenarioGroundTruth model and components."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from pydantic import ValidationError
@@ -34,7 +36,7 @@ def _injection(**overrides: object) -> dict:
 
 
 def _run(*injections: dict) -> dict:
-    return {"injections": list(injections), "source": {"snapshot": "2026-12-02T16-15-00.000000"}}
+    return {"injections": list(injections), "source": {"newest_row_at": "2026-12-02T16:15:00Z"}}
 
 
 def _step(**overrides: object) -> dict:
@@ -93,7 +95,7 @@ def test_ground_truth_valid() -> None:
     assert injection.entities.deployed.kubernetes == []
     assert injection.entities.unchanged.kubernetes == []
     assert injection.entities.waited.kubernetes == []
-    assert gt.source.snapshot == "2026-12-02T16-15-00.000000"
+    assert gt.source.newest_row_at == datetime(2026, 12, 2, 16, 15, tzinfo=UTC)
 
 
 def test_ground_truth_deployed_and_waited_groups() -> None:
@@ -129,7 +131,7 @@ def test_ground_truth_requires_injections_and_source() -> None:
     with pytest.raises(ValidationError):
         ITBenchScenarioGroundTruth.model_validate({"injections": []})
     with pytest.raises(ValidationError):
-        ITBenchScenarioGroundTruth.model_validate({"source": {"snapshot": "x"}})
+        ITBenchScenarioGroundTruth.model_validate({"source": {}})
 
 
 def test_ground_truth_signals_from_dict() -> None:
