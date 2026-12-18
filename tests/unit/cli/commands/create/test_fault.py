@@ -63,6 +63,16 @@ def test_create_fault_command_success(
         created_yaml = library_dir / "crash-pods.yaml"
         assert created_yaml.exists()
         data = yaml.safe_load(created_yaml.read_text(encoding="utf-8"))
+        assert list(data) == [
+            "description",
+            "expectation",
+            "name",
+            "platform",
+            "resources",
+            "signals",
+            "tags",
+            "targets",
+        ]
         assert data["name"] == "Crash Pods"
         assert data["platform"] == "Kubernetes"
         assert data["tags"] == ["Deployment"]
@@ -78,7 +88,7 @@ def test_create_fault_command_non_tty(tmp_path: Path, monkeypatch: pytest.Monkey
     runner = CliRunner()
     monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
 
-    with patch("itbench.cli.commands.create.fault.sys.stdin") as mock_stdin:
+    with patch("itbench.cli.prompt.sys.stdin") as mock_stdin:
         mock_stdin.isatty.return_value = False
         result = runner.invoke(create_fault_command, [])
         assert result.exit_code == 1

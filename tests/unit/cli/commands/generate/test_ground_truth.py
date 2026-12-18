@@ -14,9 +14,9 @@ import yaml
 from click.testing import CliRunner
 
 from itbench.cli.commands.generate.ground_truth import generate_ground_truth_command
-from itbench.models.ground_truth import GroundTruth
+from itbench.ground_truth import SNAPSHOTS_DIRECTORY, TOPOLOGY_FILE
+from itbench.models.records.ground_truth import ITBenchScenarioGroundTruth
 from itbench.run import ITBenchRun
-from itbench.utils.ground_truth import SNAPSHOTS_DIRECTORY, TOPOLOGY_FILE
 from itbench.workspace import workspace
 
 SNAPSHOT = "2026-12-09T15-46-17.000000"
@@ -80,8 +80,8 @@ def _export_scaled_checkout(root: Path, *, end: bool = True) -> None:
     _write_topology(root, [(BEFORE, "ADDED", _deployment(1)), (AFTER, "MODIFIED", _deployment(0))])
 
 
-def _load(path: Path) -> GroundTruth:
-    return GroundTruth.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+def _load(path: Path) -> ITBenchScenarioGroundTruth:
+    return ITBenchScenarioGroundTruth.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
 @pytest.fixture

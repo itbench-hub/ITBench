@@ -3,7 +3,7 @@
 from click.testing import CliRunner
 
 from itbench.cli.commands.list.applications import list_applications
-from itbench.models.application import APPLICATION_CATALOG
+from itbench.library.application import application_library
 
 
 def test_list_applications_shows_all() -> None:
@@ -12,7 +12,7 @@ def test_list_applications_shows_all() -> None:
     result = runner.invoke(list_applications, [])
 
     assert result.exit_code == 0
-    for slug in APPLICATION_CATALOG:
+    for slug in application_library:
         assert slug in result.output
 
 
@@ -21,12 +21,12 @@ def test_list_applications_count_line() -> None:
 
     result = runner.invoke(list_applications, [])
 
-    assert f"{len(APPLICATION_CATALOG)} application(s) found" in result.output
+    assert f"{len(application_library)} application(s) found" in result.output
 
 
 def test_list_applications_filter_by_platform_match() -> None:
     runner = CliRunner()
-    first = next(iter(APPLICATION_CATALOG.values()))
+    first = next(iter(application_library.values()))
     platform = first.platforms[0]
 
     result = runner.invoke(list_applications, ["--platform", platform])

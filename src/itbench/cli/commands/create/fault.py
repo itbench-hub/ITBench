@@ -1,27 +1,24 @@
 """CLI command to create and scaffold a new fault."""
 
-import sys
-
-from typing import Any
-
 import click
 import questionary
-import yaml
 
 from jinja2 import Template
 
-from itbench.cli.render import console, fail
-from itbench.models.fault import (
-    Fault,
-    FaultSignals,
-    FaultTags,
-    FaultTargetReference,
+from itbench.cli.prompt import ask, require_terminal
+from itbench.cli.render import console, report_written
+from itbench.library.fault import fault_library
+from itbench.models.entries.fault import (
+    ITBenchLibraryFaultEntry,
     PrometheusAlertNames,
     PrometheusAlertSignal,
     PrometheusSignals,
+    Signals,
+    Tags,
+    TargetReference,
 )
+from itbench.models.entries.platform import ITBenchPlatform
 from itbench.models.kubernetes import KubernetesObjectKind
-from itbench.models.platform import Platform
 from itbench.repository import repository
 
 _INJECT_TASK_TEMPLATE = Template("""\
@@ -46,84 +43,72 @@ _KIND_TO_MODEL: dict[str, KubernetesObjectKind] = {
 @click.command(name="fault", help="Interactively create and scaffold a new fault.")
 def create_fault_command() -> None:
     """Interactively scaffold a new fault entry and its associated Ansible task."""
-    if not sys.stdin.isatty():
-        fail("[red]Input is not interactive. This command must be run in a terminal.[/red]")
+    require_terminal()
 
     console.print("[bold blue]Create a new ITBench fault[/bold blue]\n")
 
-    name = questionary.text("Fault name:").ask()
-    if name is None:
-        raise click.Abort()
+    name = ask(questionary.text("Fault name:"))
     if not name:
         raise click.UsageError("Fault name is required.")
 
-    description = questionary.text("Description:").ask()
-    if description is None:
-        raise click.Abort()
+    description = ask(questionary.text("Description:"))
     if not description:
         raise click.UsageError("Fault description is required.")
 
-    expectation = questionary.text("Expectation (symptoms/behavior):").ask()
-    if expectation is None:
-        raise click.Abort()
+    expectation = ask(questionary.text("Expectation (symptoms/behavior):"))
     if not expectation:
         raise click.UsageError("Fault expectation is required.")
 
-    platform_choice = questionary.select(
-        "Platform:",
-        choices=[p.value for p in Platform],
-        default=Platform.Kubernetes.value,
-    ).ask()
-    if platform_choice is None:
-        raise click.Abort()
+    platform_choice = ask(
+        questionary.select(
+            "Platform:",
+            choices=[p.value for p in ITBenchPlatform],
+            default=ITBenchPlatform.Kubernetes.value,
+        )
+    )
 
-    selected_tags = questionary.checkbox(
-        "Select tags:",
-        choices=[t.value for t in FaultTags],
-        validate=lambda choices: True if len(choices) > 0 else "At least one tag must be selected.",
-    ).ask()
-    if selected_tags is None:
-        raise click.Abort()
+    selected_tags = ask(
+        questionary.checkbox(
+            "Select tags:",
+            choices=[t.value for t in Tags],
+            validate=lambda choices: True if len(choices) > 0 else "At least one tag must be selected.",
+        )
+    )
 
     resources: list[str] = []
     console.print("\n[dim]Enter resource links (e.g. documentation, GitHub issues):[/dim]")
     while True:
-        link = questionary.text("Link URL (leave empty to finish):").ask()
-        if link is None:
-            raise click.Abort()
-        link = link.strip()
+        link = ask(questionary.text("Link URL (leave empty to finish):")).strip()
         if not link:
             break
         resources.append(link)
 
-    selected_alerts = questionary.checkbox(
-        "Select alerts:",
-        choices=[a.value for a in PrometheusAlertNames],
-        validate=lambda choices: True if len(choices) > 0 else "At least one alert must be selected.",
-    ).ask()
-    if selected_alerts is None:
-        raise click.Abort()
+    selected_alerts = ask(
+        questionary.checkbox(
+            "Select alerts:",
+            choices=[a.value for a in PrometheusAlertNames],
+            validate=lambda choices: True if len(choices) > 0 else "At least one alert must be selected.",
+        )
+    )
 
-    selected_kinds = questionary.checkbox(
-        "Select target kind(s):",
-        choices=list(_KIND_TO_MODEL),
-        validate=lambda choices: True if len(choices) > 0 else "At least one target kind must be selected.",
-    ).ask()
-    if selected_kinds is None:
-        raise click.Abort()
+    selected_kinds = ask(
+        questionary.checkbox(
+            "Select target kind(s):",
+            choices=list(_KIND_TO_MODEL),
+            validate=lambda choices: True if len(choices) > 0 else "At least one target kind must be selected.",
+        )
+    )
 
-    target_refs: list[FaultTargetReference] = [
-        FaultTargetReference(kubernetes=_KIND_TO_MODEL[k]) for k in selected_kinds
-    ]
+    target_refs: list[TargetReference] = [TargetReference(kubernetes=_KIND_TO_MODEL[k]) for k in selected_kinds]
 
-    fault = Fault(
+    fault = ITBenchLibraryFaultEntry(
         name=name,
         description=description,
         expectation=expectation,
-        platform=Platform(platform_choice),
-        tags=[FaultTags(t) for t in selected_tags],
+        platform=ITBenchPlatform(platform_choice),
+        tags=[Tags(t) for t in selected_tags],
         resources=resources,
-        signals=FaultSignals(
+        signals=Signals(
             prometheus=PrometheusSignals(
                 alerts=[PrometheusAlertSignal(name=PrometheusAlertNames(a)) for a in selected_alerts]
             ),
@@ -131,18 +116,7 @@ def create_fault_command() -> None:
         targets=target_refs,
     )
 
-    fault_dict: dict[str, Any] = fault.model_dump(
-        mode="json",
-        by_alias=True,
-        exclude={"id"},
-        exclude_none=True,
-    )
-
-    header = f"# yaml-language-server: $schema=../../schemas/json/library/faults/{fault.id}.json\n"
-    yaml_path = repository.add_fault(
-        fault.id, f"{header}{yaml.dump(fault_dict, sort_keys=False, explicit_start=True, allow_unicode=True)}"
-    )
-    console.print(f"[green]Created fault at {yaml_path}[/green]")
+    report_written("Created fault at", fault_library.add(fault))
 
     task_path = repository.add_fault_task(fault.id, _INJECT_TASK_TEMPLATE.render(fault_id=fault.id))
-    console.print(f"[green]Scaffolded Ansible task at {task_path}[/green]")
+    report_written("Scaffolded Ansible task at", task_path)

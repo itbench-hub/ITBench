@@ -9,6 +9,9 @@ package. It also adds the files of new library entries. What a run produces is k
 import os
 
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 
 class ITBenchRepository:
@@ -27,6 +30,19 @@ class ITBenchRepository:
 
     def __init__(self, root: Path | None = None) -> None:
         self._root = root
+
+    @staticmethod
+    def _write(path: Path, content: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    @staticmethod
+    def _read_defaults(directory: Path) -> dict[str, Any]:
+        """Merge the YAML files in *directory*, in name order. A later file overrides an earlier one."""
+        defaults: dict[str, Any] = {}
+        for path in sorted(directory.glob("*.yaml")):
+            defaults.update(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        return defaults
 
     @property
     def root(self) -> Path:
@@ -107,80 +123,36 @@ class ITBenchRepository:
         """The group variables file ``<group_vars>/<group>/<name>.yaml``. It may not exist."""
         return self.group_vars / group / f"{name}.yaml"
 
+    def read_group_vars(self, group: str, name: str) -> dict[str, Any]:
+        """The variables in ``<group_vars>/<group>/<name>.yaml``. A missing or empty file yields an empty mapping."""
+        path = self.group_vars_file(group, name)
+        if not path.is_file():
+            return {}
+        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+    def read_tools_defaults(self) -> dict[str, Any]:
+        """The merged default variables of the ``tools`` role. A missing directory yields an empty mapping."""
+        return self._read_defaults(self.tools_defaults)
+
+    def read_applications_defaults(self) -> dict[str, Any]:
+        """The merged default variables of the ``applications`` role. A missing directory yields an empty mapping."""
+        return self._read_defaults(self.applications_defaults)
+
     def write_group_vars(self, group: str, name: str, content: str) -> Path:
         """Write *content* to ``<group_vars>/<group>/<name>.yaml`` and return the path."""
         path = self.group_vars_file(group, name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        self._write(path, content)
         return path
-
-    def scenario_ids(self) -> list[int]:
-        """The ids of the scenario directories in the library, in numeric order. A missing library yields none."""
-        if not self.scenarios.is_dir():
-            return []
-        return sorted(int(path.name) for path in self.scenarios.iterdir() if path.is_dir() and path.name.isdigit())
-
-    def contains_scenario(self, scenario_id: int) -> bool:
-        """Whether the library has a scenario with this id."""
-        return scenario_id in self.scenario_ids()
-
-    def next_available_scenario_id(self) -> int:
-        """The id that the next added scenario gets."""
-        return max(self.scenario_ids(), default=0) + 1
-
-    def scenario_directory(self, scenario_id: int) -> Path | None:
-        """Directory of a scenario, or ``None`` when the library has no such scenario."""
-        path = self.scenarios / str(scenario_id)
-        return path if path.is_dir() else None
-
-    def scenario_file(self, scenario_id: int) -> Path | None:
-        """The ``scenario.yaml`` of a scenario, or ``None`` when the scenario or the file is missing."""
-        directory = self.scenario_directory(scenario_id)
-        path = directory / "scenario.yaml" if directory else None
-        return path if path and path.is_file() else None
-
-    def scenario_extra_variables_file(self, scenario_id: int) -> Path | None:
-        """The ``extra_variables.yaml`` of a scenario, or ``None`` when the scenario has none."""
-        directory = self.scenario_directory(scenario_id)
-        path = directory / "extra_variables.yaml" if directory else None
-        return path if path and path.is_file() else None
-
-    def add_scenario(self, content: str) -> tuple[int, Path]:
-        """Write *content* as the ``scenario.yaml`` of a new scenario. Returns its id and the file."""
-        scenario_id = self.next_available_scenario_id()
-        path = self.scenarios / str(scenario_id) / "scenario.yaml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        return scenario_id, path
-
-    def add_scenario_extra_variables(self, scenario_id: int, content: str) -> Path:
-        """Write *content* as the ``extra_variables.yaml`` of a scenario."""
-        path = self.scenarios / str(scenario_id) / "extra_variables.yaml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        return path
-
-    def fault_file(self, fault_id: str) -> Path:
-        """The library file of a fault. It may not exist."""
-        return self.faults / f"{fault_id}.yaml"
 
     def fault_task_file(self, fault_id: str) -> Path:
         """The ``faults`` role task that injects a fault. It may not exist."""
         return self.faults_role_tasks / f"inject_{fault_id.replace('-', '_')}.yaml"
 
-    def add_fault(self, fault_id: str, content: str) -> Path:
-        """Write *content* as the library file of a fault, replacing an existing one."""
-        path = self.fault_file(fault_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        return path
-
     def add_fault_task(self, fault_id: str, content: str) -> Path:
         """Write *content* as the injection task of a fault. An existing task is kept, because it gets edited."""
         path = self.fault_task_file(fault_id)
         if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
+            self._write(path, content)
         return path
 
 

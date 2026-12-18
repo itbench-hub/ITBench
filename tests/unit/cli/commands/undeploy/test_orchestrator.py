@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation, AnsibleRunnerOrchestratorInvocation
+from itbench.ansible import AnsibleRunnerInvocation, AnsibleRunnerInvocationError, AnsibleRunnerOrchestratorInvocation
 from itbench.cli.commands.undeploy.orchestrator import undeploy_orchestrator
 
 
@@ -89,7 +89,7 @@ def test_undeploy_orchestrator_verbose_streams_ansible_output() -> None:
 
 def test_undeploy_orchestrator_playbook_failure_shows_ansible_output(tmp_path: Path) -> None:
     runner = CliRunner()
-    error = AnsiblePlaybookError("manage_orchestrator.yaml", 2, tmp_path, output="TASK [boom] fatal")
+    error = AnsibleRunnerInvocationError("manage_orchestrator.yaml", 2, tmp_path, output="TASK [boom] fatal")
 
     with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
         result = runner.invoke(undeploy_orchestrator, ["-y", "--kubeconfig", "/kube.conf"])

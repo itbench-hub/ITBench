@@ -120,6 +120,7 @@ class ITBenchTrialWorkspace(ITBenchInvocationsWorkspace):
             artifacts/                              what the agent runner is given: the bundle, its tokens, the salt
             <group>-fault/                          injection records
             <recorder volume name>/                 exports
+            ground-truth.yaml                       written by ``itbench generate ground-truth``
     """
 
     @property
@@ -131,6 +132,11 @@ class ITBenchTrialWorkspace(ITBenchInvocationsWorkspace):
     def artifacts_directory(self) -> Path:
         """Directory that holds the agent bundle and the files it is made of."""
         return self._directory / "artifacts"
+
+    @property
+    def ground_truth_file(self) -> Path:
+        """Default file of the generated ground truth. It may not exist."""
+        return self._directory / "ground-truth.yaml"
 
     def ensure(self) -> Path:
         """Create the trial directory with its ``.ansible`` and ``artifacts`` subdirectories and return it."""

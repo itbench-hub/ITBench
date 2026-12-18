@@ -7,22 +7,22 @@ import yaml
 from click.testing import CliRunner
 
 from itbench.cli.commands.explain.waiter import explain_waiter
-from itbench.models.waiter import WAITER_CATALOG
+from itbench.library.waiter import waiter_collection
 
 
 def test_explain_waiter_known_id() -> None:
     runner = CliRunner()
-    waiter_id = next(iter(WAITER_CATALOG))
+    waiter_id = next(iter(waiter_collection))
 
     result = runner.invoke(explain_waiter, [waiter_id])
 
     assert result.exit_code == 0
-    assert WAITER_CATALOG[waiter_id].name in result.output
+    assert waiter_collection[waiter_id].name in result.output
 
 
 def test_explain_waiter_shows_sections() -> None:
     runner = CliRunner()
-    waiter_id = next(iter(WAITER_CATALOG))
+    waiter_id = next(iter(waiter_collection))
 
     result = runner.invoke(explain_waiter, [waiter_id])
 

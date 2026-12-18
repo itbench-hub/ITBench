@@ -1,19 +1,17 @@
 """Explain application sub-command for ITBench."""
 
-import textwrap
-
 import click
-import yaml
 
 from rich.markup import escape
 from rich.panel import Panel
 
 from itbench.cli.options import detail_format_option
-from itbench.cli.render import console, emit_structured, exit_not_found
-from itbench.models.application import APPLICATION_CATALOG, Application
+from itbench.cli.render import console, emit_structured, exit_not_found, print_yaml
+from itbench.library.application import application_library
+from itbench.models.entries.application import ITBenchLibraryApplicationEntry
 
 
-def _render_application(slug: str, entry: Application) -> None:
+def _render_application(slug: str, entry: ITBenchLibraryApplicationEntry) -> None:
     """Render an application as a Rich man-page."""
     console.print()
     console.print(
@@ -49,12 +47,7 @@ def _render_application(slug: str, entry: Application) -> None:
     example = {"environment": {"applications": [{"id": slug}]}}
     console.print("[bold]SCENARIO YAML EXAMPLE[/bold]")
     console.print("  # In library/scenarios/<id>/scenario.yaml", markup=False)
-    console.print(
-        textwrap.indent(yaml.safe_dump(example, sort_keys=False, default_flow_style=False).rstrip(), "  "),
-        markup=False,
-        highlight=False,
-        soft_wrap=True,
-    )
+    print_yaml(example)
     console.print()
 
 
@@ -63,9 +56,9 @@ def _render_application(slug: str, entry: Application) -> None:
 @detail_format_option
 def explain_application(slug: str, output_format: str) -> None:
     """Print a formatted man-page for an application."""
-    entry = APPLICATION_CATALOG.get(slug)
+    entry = application_library.get(slug)
     if entry is None:
-        exit_not_found("Application", slug, APPLICATION_CATALOG, "itbench list applications")
+        exit_not_found("Application", slug, application_library, "itbench list applications")
 
     if output_format != "text":
         emit_structured(entry.model_dump(mode="json"), output_format)

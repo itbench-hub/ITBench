@@ -76,88 +76,44 @@ def test_write_group_vars_creates_file_and_parents(tmp_path: Path) -> None:
     assert target.read_text(encoding="utf-8") == "---\naws_region: us-east-1\n"
 
 
-def test_scenario_ids_are_numeric_and_ordered(tmp_path: Path) -> None:
+def test_read_group_vars_returns_the_variables(tmp_path: Path) -> None:
     repo = ITBenchRepository(tmp_path)
-    for name in ("10", "2", "notes"):
-        (tmp_path / "library" / "scenarios" / name).mkdir(parents=True)
-    (tmp_path / "library" / "scenarios" / "3").write_text("a file", encoding="utf-8")
+    repo.write_group_vars("storage", "s3", "---\nstorage_s3_bucket: bucket\n")
 
-    assert repo.scenario_ids() == [2, 10]
-    assert repo.contains_scenario(10)
-    assert not repo.contains_scenario(3)
+    assert repo.read_group_vars("storage", "s3") == {"storage_s3_bucket": "bucket"}
 
 
-def test_scenario_ids_are_empty_without_a_library(tmp_path: Path) -> None:
+def test_read_group_vars_of_a_missing_or_empty_file_is_empty(tmp_path: Path) -> None:
     repo = ITBenchRepository(tmp_path)
+    repo.write_group_vars("all", "empty", "---\n# nothing\n")
 
-    assert repo.scenario_ids() == []
-    assert repo.next_available_scenario_id() == 1
+    assert repo.read_group_vars("all", "missing") == {}
+    assert repo.read_group_vars("all", "empty") == {}
 
 
-def test_next_available_scenario_id_follows_the_highest(tmp_path: Path) -> None:
+def test_read_defaults_merge_the_yaml_files_in_name_order(tmp_path: Path) -> None:
     repo = ITBenchRepository(tmp_path)
-    for name in ("1", "3"):
-        (tmp_path / "library" / "scenarios" / name).mkdir(parents=True)
+    repo.tools_defaults.mkdir(parents=True)
+    (repo.tools_defaults / "a.yaml").write_text("a: 1\nb: 2\n", encoding="utf-8")
+    (repo.tools_defaults / "b.yaml").write_text("b: 3\nc: 4\n", encoding="utf-8")
+    repo.applications_defaults.mkdir(parents=True)
+    (repo.applications_defaults / "main.yaml").write_text("d: 5\n", encoding="utf-8")
 
-    assert repo.next_available_scenario_id() == 4
-
-
-def test_scenario_files_are_none_when_missing(tmp_path: Path) -> None:
-    repo = ITBenchRepository(tmp_path)
-    (tmp_path / "library" / "scenarios" / "1").mkdir(parents=True)
-
-    assert repo.scenario_directory(2) is None
-    assert repo.scenario_file(2) is None
-    assert repo.scenario_directory(1) == tmp_path / "library" / "scenarios" / "1"
-    assert repo.scenario_file(1) is None
-    assert repo.scenario_extra_variables_file(1) is None
+    assert repo.read_tools_defaults() == {"a": 1, "b": 3, "c": 4}
+    assert repo.read_applications_defaults() == {"d": 5}
 
 
-def test_scenario_files_are_returned_when_present(tmp_path: Path) -> None:
-    repo = ITBenchRepository(tmp_path)
-    directory = tmp_path / "library" / "scenarios" / "1"
-    directory.mkdir(parents=True)
-    (directory / "scenario.yaml").write_text("a: 1\n", encoding="utf-8")
-    (directory / "extra_variables.yaml").write_text("b: 2\n", encoding="utf-8")
-
-    assert repo.scenario_file(1) == directory / "scenario.yaml"
-    assert repo.scenario_extra_variables_file(1) == directory / "extra_variables.yaml"
-
-
-def test_add_scenario_writes_the_next_scenario(tmp_path: Path) -> None:
-    repo = ITBenchRepository(tmp_path)
-    (tmp_path / "library" / "scenarios" / "4").mkdir(parents=True)
-
-    scenario_id, path = repo.add_scenario("a: 1\n")
-
-    assert scenario_id == 5
-    assert path == tmp_path / "library" / "scenarios" / "5" / "scenario.yaml"
-    assert path.read_text(encoding="utf-8") == "a: 1\n"
-
-
-def test_add_scenario_extra_variables_writes_into_the_scenario(tmp_path: Path) -> None:
+def test_read_defaults_of_a_missing_directory_are_empty(tmp_path: Path) -> None:
     repo = ITBenchRepository(tmp_path)
 
-    path = repo.add_scenario_extra_variables(7, "b: 2\n")
-
-    assert path == tmp_path / "library" / "scenarios" / "7" / "extra_variables.yaml"
-    assert path.read_text(encoding="utf-8") == "b: 2\n"
+    assert repo.read_tools_defaults() == {}
+    assert repo.read_applications_defaults() == {}
 
 
-def test_fault_files_use_the_fault_id(tmp_path: Path) -> None:
+def test_fault_task_files_use_the_fault_id(tmp_path: Path) -> None:
     repo = ITBenchRepository(tmp_path)
 
-    assert repo.fault_file("my-fault") == tmp_path / "library" / "faults" / "my-fault.yaml"
     assert repo.fault_task_file("my-fault") == repo.faults_role_tasks / "inject_my_fault.yaml"
-
-
-def test_add_fault_replaces_an_existing_fault(tmp_path: Path) -> None:
-    repo = ITBenchRepository(tmp_path)
-    repo.add_fault("my-fault", "old\n")
-
-    path = repo.add_fault("my-fault", "new\n")
-
-    assert path.read_text(encoding="utf-8") == "new\n"
 
 
 def test_add_fault_task_keeps_an_existing_task(tmp_path: Path) -> None:

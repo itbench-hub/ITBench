@@ -5,7 +5,8 @@ import click
 from itbench.cli.commands.list._usage import USAGE_COLUMN, add_usage, usage_option
 from itbench.cli.options import format_option
 from itbench.cli.render import Column, render_rows
-from itbench.models.waiter import WAITER_CATALOG
+from itbench.library.waiter import waiter_collection
+from itbench.statistics import ITBenchUsageSubject
 
 _COLUMNS = [
     Column("id", "ID", style="cyan", no_wrap=True),
@@ -27,10 +28,10 @@ def list_waiters(show_usage: bool, output_format: str) -> None:
             "platforms": list(entry.platforms),
             "description": entry.description,
         }
-        for waiter_id, entry in sorted(WAITER_CATALOG.items())
+        for waiter_id, entry in sorted(waiter_collection.items())
     ]
     if show_usage:
-        add_usage(rows, "id", "waiters")
+        add_usage(rows, "id", ITBenchUsageSubject.WAITERS)
 
     render_rows(
         rows,

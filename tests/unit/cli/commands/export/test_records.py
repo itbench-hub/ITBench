@@ -7,7 +7,7 @@ import pytest
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
+from itbench.ansible import AnsibleRunnerInvocation, AnsibleRunnerInvocationError
 from itbench.cli.commands.export.records import export_records
 from itbench.run import ITBenchRun
 
@@ -57,7 +57,7 @@ def test_export_records_does_not_record_credentials(tmp_path: Path, monkeypatch:
 
 
 def test_export_records_playbook_failure(tmp_path: Path) -> None:
-    error = AnsiblePlaybookError("manage_environment.yaml", 2, tmp_path)
+    error = AnsibleRunnerInvocationError("manage_environment.yaml", 2, tmp_path)
 
     with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
         result = CliRunner().invoke(export_records, ["--kubeconfig", "/kube.conf"])

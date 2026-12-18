@@ -8,9 +8,11 @@ renders either a Rich table or machine-readable JSON / YAML. Command line option
 import difflib
 import json
 import sys
+import textwrap
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, NoReturn
 
 import click
@@ -63,9 +65,26 @@ def emit_structured(data: object, output_format: str) -> None:
     click.echo(dump_structured(data, output_format))
 
 
-def warn_skipped_scenario(scenario_id: str, exc: Exception) -> None:
-    """Report on stderr that a scenario could not be read; suitable as ``load_scenario_docs(on_error=...)``."""
-    err_console.print(f"[yellow]Skipped scenario {escape(scenario_id)}: {escape(str(exc))}[/yellow]")
+def write_structured(data: object, output_format: str, path: Path) -> None:
+    """Write *data* as JSON or YAML to *path*, creating its parent directory, with a trailing newline."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dump_structured(data, output_format) + "\n", encoding="utf-8")
+
+
+def report_written(subject: str, path: Path | str) -> None:
+    """Report that *subject* was written to *path*, with *path* escaped."""
+    console.print(f"[green]{escape(subject)} → {escape(str(path))}[/green]", soft_wrap=True)
+
+
+def print_yaml(data: object) -> None:
+    """Print *data* as an indented YAML block without Rich markup interpretation."""
+    text = yaml.safe_dump(data, sort_keys=False, default_flow_style=False).rstrip()
+    console.print(textwrap.indent(text, "  "), markup=False, highlight=False, soft_wrap=True)
+
+
+def warn_skipped_scenario(scenario_id: int, exc: Exception) -> None:
+    """Report on stderr that a scenario was skipped; suitable as ``scenario_library.scenarios(on_error=...)``."""
+    err_console.print(f"[yellow]Skipped scenario {scenario_id}: {escape(str(exc))}[/yellow]")
 
 
 def fail(message: str) -> NoReturn:

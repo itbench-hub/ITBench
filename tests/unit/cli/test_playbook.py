@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunner, AnsibleRunnerInvocation
+from itbench.ansible import AnsibleRunner, AnsibleRunnerInvocation, AnsibleRunnerInvocationError
 from itbench.cli.playbook import run_step
 from itbench.repository import ITBenchRepository
 from itbench.workspace import ITBenchWorkspace
@@ -55,7 +55,7 @@ def test_run_step_replaces_spinner_with_a_plain_line_when_verbose(invocation: An
 def test_run_step_prints_captured_output_and_exits_on_failure(
     invocation: AnsibleRunnerInvocation, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    error = AnsiblePlaybookError("my.yaml", 2, tmp_path, output="TASK [boom] [not markup]")
+    error = AnsibleRunnerInvocationError("my.yaml", 2, tmp_path, output="TASK [boom] [not markup]")
 
     with (
         patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error),
@@ -72,7 +72,7 @@ def test_run_step_prints_captured_output_and_exits_on_failure(
 def test_run_step_does_not_repeat_streamed_output_on_failure(
     invocation: AnsibleRunnerInvocation, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    error = AnsiblePlaybookError("my.yaml", 2, tmp_path, output="")
+    error = AnsibleRunnerInvocationError("my.yaml", 2, tmp_path, output="")
 
     with (
         patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error),

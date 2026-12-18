@@ -4,7 +4,7 @@ import click
 
 from rich.markup import escape
 
-from itbench.cli.render import console
+from itbench.cli.render import console, report_written
 from itbench.workspace import workspace
 
 
@@ -17,9 +17,9 @@ def passwords_ansible_vault_command(force: bool) -> None:
     Replacing the password makes every file that was encrypted with it unreadable.
     """
     passwords = workspace.passwords
-    path = escape(str(passwords.ansible_vault))
+    path = passwords.ansible_vault
     if passwords.create_ansible_vault(force=force):
-        console.print(f"[green]Ansible Vault password written → {path}[/green]", soft_wrap=True)
+        report_written("Ansible Vault password written", path)
     else:
-        message = f"{path} already exists. Pass --force to override old password with a new one."
+        message = f"{escape(str(path))} already exists. Pass --force to override old password with a new one."
         console.print(f"[dim]{message}[/dim]", soft_wrap=True)

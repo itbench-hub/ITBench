@@ -1,16 +1,26 @@
 """CLI command to create and scaffold a new scenario."""
 
-import sys
-
 from typing import Any
 
 import click
 import questionary
-import yaml
 
-from itbench.cli.render import console, fail
-from itbench.models.application import APPLICATION_CATALOG
-from itbench.models.fault import FAULT_CATALOG
+from rich.markup import escape
+
+from itbench.cli.prompt import ask, require_terminal
+from itbench.cli.render import console, report_written
+from itbench.library.application import application_library
+from itbench.library.fault import fault_library
+from itbench.library.scenario import scenario_library
+from itbench.models.entries.domain import ITBenchDomain
+from itbench.models.entries.scenario import (
+    Application,
+    Environment,
+    Fault,
+    FaultInjection,
+    FaultTarget,
+    ITBenchLibraryScenarioEntry,
+)
 from itbench.models.kubernetes import (
     KubernetesGateway,
     KubernetesHorizontalPodAutoscaler,
@@ -19,18 +29,8 @@ from itbench.models.kubernetes import (
     KubernetesService,
     KubernetesWorkload,
 )
-from itbench.models.scenario import (
-    FaultTarget,
-    Scenario,
-    ScenarioApplication,
-    ScenarioDomain,
-    ScenarioEnvironment,
-    ScenarioFault,
-    ScenarioFaultInjection,
-)
-from itbench.repository import repository
 
-_DOMAINS: list[str] = [domain.value for domain in ScenarioDomain]
+_DOMAINS: list[str] = [domain.value for domain in ITBenchDomain]
 
 _KIND_TO_CONSTRUCTOR = {
     "DaemonSet": lambda name, ns: KubernetesWorkload(kind="DaemonSet", name=name, namespace=ns),
@@ -46,52 +46,47 @@ _KIND_TO_CONSTRUCTOR = {
 
 def _ask_target(fault_id: str) -> FaultTarget | None:
     """Prompt for a single concrete Kubernetes target for *fault_id*."""
-    fault = FAULT_CATALOG[fault_id]
+    fault = fault_library[fault_id]
     if not fault.targets:
         # Targetless fault — no target prompt needed.
         return None
 
     suggested_kind = fault.targets[0].kubernetes
-    kind = questionary.select(
-        "    Target kind:",
-        choices=list(_KIND_TO_CONSTRUCTOR),
-        default=suggested_kind if suggested_kind in _KIND_TO_CONSTRUCTOR else "Deployment",
-    ).ask()
-    if kind is None:
-        raise click.Abort()
+    kind = ask(
+        questionary.select(
+            "    Target kind:",
+            choices=list(_KIND_TO_CONSTRUCTOR),
+            default=suggested_kind if suggested_kind in _KIND_TO_CONSTRUCTOR else "Deployment",
+        )
+    )
 
-    name = questionary.text("    Resource name:").ask()
-    if name is None:
-        raise click.Abort()
+    name = ask(questionary.text("    Resource name:"))
     if not name:
         name = "<name>"
 
     namespace: str | None = None
     if kind != "Namespace":
-        namespace = questionary.text("    Namespace:").ask()
-        if namespace is None:
-            raise click.Abort()
+        namespace = ask(questionary.text("    Namespace:"))
         if not namespace:
             namespace = "<namespace>"
 
     return FaultTarget(kubernetes=_KIND_TO_CONSTRUCTOR[kind](name, namespace))
 
 
-def _ask_fault_block() -> ScenarioFault | None:
-    """Interactively build one ScenarioFault (a block of injections)."""
-    fault_ids = sorted(FAULT_CATALOG.keys())
-    injections: list[ScenarioFaultInjection] = []
+def _ask_fault_block() -> Fault | None:
+    """Interactively build one scenario fault (a block of injections)."""
+    fault_ids = sorted(fault_library.keys())
+    injections: list[FaultInjection] = []
     is_collecting_injections = True
 
     while is_collecting_injections:
-        fault_id = questionary.autocomplete(
-            "  Fault ID:",
-            choices=fault_ids,
-            match_middle=True,
-        ).ask()
-
-        if fault_id is None:
-            raise click.Abort()
+        fault_id = ask(
+            questionary.autocomplete(
+                "  Fault ID:",
+                choices=fault_ids,
+                match_middle=True,
+            )
+        )
 
         if not fault_id:
             if injections:
@@ -100,12 +95,12 @@ def _ask_fault_block() -> ScenarioFault | None:
                 console.print("[yellow]At least one fault injection is required.[/yellow]")
             continue
 
-        if fault_id not in FAULT_CATALOG:
-            console.print(f"[red]Unknown fault '{fault_id}'. Try again.[/red]")
+        if fault_id not in fault_library:
+            console.print(f"[red]Unknown fault '{escape(fault_id)}'. Try again.[/red]")
             continue
 
-        fault = FAULT_CATALOG[fault_id]
-        console.print(f"  [dim]{fault.name} — {fault.description}[/dim]")
+        fault = fault_library[fault_id]
+        console.print(f"  [dim]{escape(fault.name)} — {escape(fault.description)}[/dim]")
 
         targets: list[FaultTarget] = []
         if fault.targets:
@@ -113,56 +108,49 @@ def _ask_fault_block() -> ScenarioFault | None:
             if target:
                 targets.append(target)
                 while True:
-                    add_another = questionary.confirm("  Add another target for this injection?", default=False).ask()
-                    if add_another is None:
-                        raise click.Abort()
-                    if not add_another:
+                    if not ask(questionary.confirm("  Add another target for this injection?", default=False)):
                         break
                     extra = _ask_target(fault_id)
                     if extra:
                         targets.append(extra)
 
-        injections.append(ScenarioFaultInjection(id=fault_id, targets=targets))
+        injections.append(FaultInjection(id=fault_id, targets=targets))
 
-        add_another_inj = questionary.confirm("  Add another injection to this fault block?", default=False).ask()
-        if add_another_inj is None:
-            raise click.Abort()
-        if not add_another_inj:
+        if not ask(questionary.confirm("  Add another injection to this fault block?", default=False)):
             is_collecting_injections = False
 
-    return ScenarioFault(injections=injections) if injections else None
+    return Fault(injections=injections) if injections else None
 
 
 @click.command(name="scenario", help="Interactively create and scaffold a new scenario.")
 def create_scenario_command() -> None:
     """Interactively scaffold a new scenario and an optional extra_vars file."""
-    if not sys.stdin.isatty():
-        fail("[red]Input is not interactive. This command must be run in a terminal.[/red]")
+    require_terminal()
 
     console.print("[bold blue]Create a New ITBench Scenario[/bold blue]\n")
 
-    selected_apps = questionary.checkbox(
-        "Select applications:",
-        choices=sorted(APPLICATION_CATALOG.keys()),
-        validate=lambda choices: True if len(choices) > 0 else "At least one application must be selected.",
-    ).ask()
-    if selected_apps is None:
-        raise click.Abort()
+    selected_apps = ask(
+        questionary.checkbox(
+            "Select applications:",
+            choices=sorted(application_library.keys()),
+            validate=lambda choices: True if len(choices) > 0 else "At least one application must be selected.",
+        )
+    )
     if not selected_apps:
         raise click.UsageError("At least one application is required.")
 
-    applications = [ScenarioApplication(id=app_id) for app_id in selected_apps]
+    applications = [Application(id=app_id) for app_id in selected_apps]
 
-    domain_value = questionary.select(
-        "Domain:",
-        choices=_DOMAINS,
-        default="sre",
-    ).ask()
-    if domain_value is None:
-        raise click.Abort()
-    domains = [ScenarioDomain(domain_value)]
+    domain_value = ask(
+        questionary.select(
+            "Domain:",
+            choices=_DOMAINS,
+            default="sre",
+        )
+    )
+    domains = [ITBenchDomain(domain_value)]
 
-    fault_blocks: list[ScenarioFault] = []
+    fault_blocks: list[Fault] = []
     console.print("\n[dim]Define fault blocks. Each block is a set of injections applied together.[/dim]")
     is_adding_fault_blocks = True
 
@@ -174,68 +162,40 @@ def create_scenario_command() -> None:
         else:
             console.print("[yellow]Empty block skipped.[/yellow]")
 
-        add_block = questionary.confirm("Add another fault block?", default=False).ask()
-        if add_block is None:
-            raise click.Abort()
-        is_adding_fault_blocks = add_block
+        is_adding_fault_blocks = ask(questionary.confirm("Add another fault block?", default=False))
 
-    scenario = Scenario(
-        environment=ScenarioEnvironment(applications=applications, domains=domains),
-        faults=fault_blocks,
+    scenario = scenario_library.add(
+        ITBenchLibraryScenarioEntry(
+            environment=Environment(applications=applications, domains=domains),
+            faults=fault_blocks,
+        )
     )
+    console.print()
+    report_written("Created scenario", scenario.file)
 
-    scenario_dict: dict[str, Any] = scenario.model_dump(
-        mode="json",
-        by_alias=True,
-        exclude_none=True,
-        exclude={"environment": {"applications": {"__all__": {"enabled"}}}},
-    )
-
-    header = "# yaml-language-server: $schema=../../../schemas/json/library/scenario.json\n"
-    scenario_id, scenario_path = repository.add_scenario(
-        f"{header}{yaml.dump(scenario_dict, sort_keys=False, explicit_start=True, allow_unicode=True)}"
-    )
-    console.print(f"\n[green]Created scenario → {scenario_path}[/green]")
-
-    add_custom = questionary.confirm(
-        "\nDo you want to add custom extra variables (extra_variables)?", default=False
-    ).ask()
-    if add_custom is None:
-        raise click.Abort()
-    if add_custom:
+    if ask(questionary.confirm("\nDo you want to add custom extra variables (extra_variables)?", default=False)):
         console.print("[dim]Enter Ansible variable overrides as key: value pairs.[/dim]")
         extra_vars: dict[str, Any] = {}
         is_adding_vars = True
 
         while is_adding_vars:
-            key = questionary.text("  Variable name:").ask()
-            if key is None:
-                raise click.Abort()
+            key = ask(questionary.text("  Variable name:"))
             if not key:
                 if extra_vars:
                     is_adding_vars = False
                 continue
-            value = questionary.text(f"  Value for '{key}':").ask()
-            if value is None:
-                raise click.Abort()
-            if value is not None:
-                match value.lower():
-                    case "true":
-                        extra_vars[key] = True
-                    case "false":
-                        extra_vars[key] = False
-                    case _ if value.isdigit():
-                        extra_vars[key] = int(value)
-                    case _:
-                        extra_vars[key] = value
+            value = ask(questionary.text(f"  Value for '{key}':"))
+            match value.lower():
+                case "true":
+                    extra_vars[key] = True
+                case "false":
+                    extra_vars[key] = False
+                case _ if value.isdigit():
+                    extra_vars[key] = int(value)
+                case _:
+                    extra_vars[key] = value
 
-            add_var = questionary.confirm("  Add another variable?", default=False).ask()
-            if add_var is None:
-                raise click.Abort()
-            is_adding_vars = add_var
+            is_adding_vars = ask(questionary.confirm("  Add another variable?", default=False))
 
         if extra_vars:
-            extra_variables_path = repository.add_scenario_extra_variables(
-                scenario_id, yaml.dump(extra_vars, sort_keys=True, explicit_start=True, allow_unicode=True)
-            )
-            console.print(f"[green]Written extra variables → {extra_variables_path}[/green]")
+            report_written("Written extra variables", scenario_library.add_extra_variables(scenario, extra_vars))

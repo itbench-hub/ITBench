@@ -9,15 +9,14 @@ import pytest
 from click.testing import CliRunner
 
 from itbench.cli.commands.generate.schemas import generate_schemas_command
-from itbench.models.fault import FAULT_CATALOG
-from itbench.models.waiter import WAITER_CATALOG
+from itbench.library.fault import fault_library
+from itbench.library.waiter import waiter_collection
 
 
 @pytest.fixture
-def schemas_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def schemas_dir(library_root: Path) -> Path:
     """Point the repository root at a temporary directory and return where schemas are written."""
-    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
-    return tmp_path / "schemas" / "json"
+    return library_root / "schemas" / "json"
 
 
 def test_generate_schemas_accepts_no_output_location() -> None:
@@ -41,7 +40,7 @@ def test_generate_schemas_creates_model_schemas(schemas_dir: Path) -> None:
 def test_generate_schemas_creates_waiter_schemas(schemas_dir: Path) -> None:
     CliRunner().invoke(generate_schemas_command, [])
 
-    for waiter_id in WAITER_CATALOG:
+    for waiter_id in waiter_collection:
         schema_path = schemas_dir / "library" / "waiters" / f"{waiter_id}.json"
         assert schema_path.exists(), f"Missing waiter schema: {waiter_id}"
         data = json.loads(schema_path.read_text(encoding="utf-8"))
@@ -51,7 +50,7 @@ def test_generate_schemas_creates_waiter_schemas(schemas_dir: Path) -> None:
 def test_generate_schemas_creates_fault_schemas(schemas_dir: Path) -> None:
     CliRunner().invoke(generate_schemas_command, [])
 
-    for fault_id in FAULT_CATALOG:
+    for fault_id in fault_library:
         schema_path = schemas_dir / "library" / "faults" / f"{fault_id}.json"
         assert schema_path.exists(), f"Missing fault schema: {fault_id}"
         data = json.loads(schema_path.read_text(encoding="utf-8"))

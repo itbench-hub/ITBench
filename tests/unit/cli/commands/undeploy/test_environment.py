@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
+from itbench.ansible import AnsibleRunnerInvocation, AnsibleRunnerInvocationError
 from itbench.cli.commands.undeploy.environment import undeploy_environment
 from itbench.run import ITBenchRun
 
@@ -153,7 +153,7 @@ def test_undeploy_environment_verbose_streams_ansible_output() -> None:
 
 def test_undeploy_environment_applications_failure_aborts_agents_recorders_and_tools(tmp_path: Path) -> None:
     runner = CliRunner()
-    error = AnsiblePlaybookError("manage_environment.yaml", 2, tmp_path, output="TASK [boom] fatal")
+    error = AnsibleRunnerInvocationError("manage_environment.yaml", 2, tmp_path, output="TASK [boom] fatal")
 
     with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error) as mock_run:
         result = runner.invoke(undeploy_environment, ["-y", "--kubeconfig", "/kube.conf"])
@@ -166,7 +166,7 @@ def test_undeploy_environment_applications_failure_aborts_agents_recorders_and_t
 
 def test_undeploy_environment_agents_failure_aborts_recorders_and_tools(tmp_path: Path) -> None:
     runner = CliRunner()
-    error = AnsiblePlaybookError("manage_environment.yaml", 2, tmp_path)
+    error = AnsibleRunnerInvocationError("manage_environment.yaml", 2, tmp_path)
 
     with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=[MagicMock(), error]) as mock_run:
         result = runner.invoke(undeploy_environment, ["-y", "--kubeconfig", "/kube.conf"])
@@ -178,7 +178,7 @@ def test_undeploy_environment_agents_failure_aborts_recorders_and_tools(tmp_path
 
 def test_undeploy_environment_recorders_failure_aborts_tools(tmp_path: Path) -> None:
     runner = CliRunner()
-    error = AnsiblePlaybookError("manage_environment.yaml", 2, tmp_path)
+    error = AnsibleRunnerInvocationError("manage_environment.yaml", 2, tmp_path)
 
     with patch.object(
         AnsibleRunnerInvocation, "run", autospec=True, side_effect=[MagicMock(), MagicMock(), error]
@@ -192,7 +192,7 @@ def test_undeploy_environment_recorders_failure_aborts_tools(tmp_path: Path) -> 
 
 def test_undeploy_environment_tools_failure(tmp_path: Path) -> None:
     runner = CliRunner()
-    error = AnsiblePlaybookError("manage_environment.yaml", 2, tmp_path)
+    error = AnsibleRunnerInvocationError("manage_environment.yaml", 2, tmp_path)
 
     with patch.object(
         AnsibleRunnerInvocation, "run", autospec=True, side_effect=[MagicMock(), MagicMock(), MagicMock(), error]

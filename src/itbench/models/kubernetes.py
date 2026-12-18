@@ -1,7 +1,7 @@
 """Kubernetes object reference models for ITBench."""
 
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -163,3 +163,8 @@ KubernetesObjects = Annotated[
     | KubernetesWorkload,
     Field(discriminator="kind"),
 ]
+
+# KubernetesObjects is Annotated[Union[...], Field(...)]; unwrap to get the Union members.
+KUBERNETES_OBJECT_CLASSES: dict[str, type[KubernetesObject]] = {
+    cls.__name__: cls for cls in get_args(get_args(KubernetesObjects)[0])
+}

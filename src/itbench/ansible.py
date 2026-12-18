@@ -38,7 +38,15 @@ from itbench.workspace import (
 )
 
 
-class AnsiblePlaybookError(RuntimeError):
+class AnsibleRunnerError(RuntimeError):
+    """Base class for errors raised by ITBench Ansible runner operations.
+
+    Not to be confused with :class:`ansible_runner.exceptions.AnsibleRunnerException`,
+    which is raised internally by the ``ansible_runner`` package.
+    """
+
+
+class AnsibleRunnerInvocationError(AnsibleRunnerError):
     """A playbook exited with a non-zero return code.
 
     *output* holds the captured Ansible output. It is empty when the output was already streamed
@@ -202,7 +210,7 @@ class AnsibleRunnerInvocation(ABC):
             The :class:`ansible_runner.Runner` instance after the run completes.
 
         Raises:
-            AnsiblePlaybookError: If the playbook exits with a non-zero return code.
+            AnsibleRunnerInvocationError: If the playbook exits with a non-zero return code.
         """
         self.workspace.ensure()
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -224,7 +232,7 @@ class AnsibleRunnerInvocation(ABC):
 
         if result.rc != 0:
             output = "" if verbose else self._captured_output(result)
-            raise AnsiblePlaybookError(self.playbook, result.rc, self.directory, output)
+            raise AnsibleRunnerInvocationError(self.playbook, result.rc, self.directory, output)
 
         return result
 

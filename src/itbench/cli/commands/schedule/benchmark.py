@@ -3,7 +3,6 @@
 import uuid
 
 import click
-import yaml
 
 from itbench.ansible import runner
 from itbench.cli.options import ScenarioParamType, UUIDParamType, kubeconfig_option, verbose_option
@@ -16,8 +15,7 @@ WORKFLOW_VARIANTS = ("full", "setup", "teardown")
 
 def _storage_configured() -> bool:
     """Whether the S3 variables of the inventory name a bucket and an endpoint, which the benchmark needs to save data."""
-    path = repository.group_vars_file("storage", "s3")
-    variables = (yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None) or {}
+    variables = repository.read_group_vars("storage", "s3")
     return bool(variables.get("storage_s3_bucket") and variables.get("storage_s3_endpoint"))
 
 

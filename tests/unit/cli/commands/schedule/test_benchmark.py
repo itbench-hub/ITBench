@@ -9,7 +9,7 @@ import pytest
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation, AnsibleRunnerOrchestratorInvocation
+from itbench.ansible import AnsibleRunnerInvocation, AnsibleRunnerInvocationError, AnsibleRunnerOrchestratorInvocation
 from itbench.cli.commands.schedule.benchmark import schedule_benchmark
 from itbench.repository import ITBenchRepository
 from itbench.workspace import workspace
@@ -18,15 +18,12 @@ S3 = "---\nstorage_s3_bucket: bucket\nstorage_s3_endpoint: https://s3.example.co
 
 
 @pytest.fixture(autouse=True)
-def _known_scenarios(tmp_path: Path):
+def _known_scenarios(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ITBenchRepository:
+    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
     repo = ITBenchRepository(tmp_path)
     (repo.scenarios / "1").mkdir(parents=True)
     (repo.scenarios / "5").mkdir(parents=True)
-    with (
-        patch("itbench.cli.options.repository", repo),
-        patch("itbench.cli.commands.schedule.benchmark.repository", repo),
-    ):
-        yield repo
+    return repo
 
 
 def test_schedule_benchmark_success_with_defaults() -> None:
@@ -201,7 +198,7 @@ def test_schedule_benchmark_requires_a_scenario() -> None:
 
 
 def test_schedule_benchmark_playbook_failure_shows_ansible_output(tmp_path: Path) -> None:
-    error = AnsiblePlaybookError("manage_orchestrator.yaml", 2, tmp_path, output="TASK [boom] fatal")
+    error = AnsibleRunnerInvocationError("manage_orchestrator.yaml", 2, tmp_path, output="TASK [boom] fatal")
 
     with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
         result = CliRunner().invoke(schedule_benchmark, ["--scenario", "5", "--kubeconfig", "/kube.conf"])

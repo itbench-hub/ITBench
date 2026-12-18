@@ -3,7 +3,7 @@
 from click.testing import CliRunner
 
 from itbench.cli.commands.list.waiters import list_waiters
-from itbench.models.waiter import WAITER_CATALOG
+from itbench.library.waiter import waiter_collection
 
 _WIDE = {"COLUMNS": "300"}
 
@@ -14,7 +14,7 @@ def test_list_waiters_shows_all() -> None:
     result = runner.invoke(list_waiters, [], env=_WIDE)
 
     assert result.exit_code == 0
-    for waiter_id in WAITER_CATALOG:
+    for waiter_id in waiter_collection:
         assert waiter_id in result.output
 
 
@@ -23,7 +23,7 @@ def test_list_waiters_count_line() -> None:
 
     result = runner.invoke(list_waiters, [], env=_WIDE)
 
-    assert f"{len(WAITER_CATALOG)} waiter(s) available" in result.output
+    assert f"{len(waiter_collection)} waiter(s) available" in result.output
 
 
 def test_list_waiters_shows_names_and_platforms() -> None:
@@ -31,5 +31,5 @@ def test_list_waiters_shows_names_and_platforms() -> None:
 
     result = runner.invoke(list_waiters, [], env=_WIDE)
 
-    for entry in WAITER_CATALOG.values():
+    for entry in waiter_collection.values():
         assert entry.name in result.output

@@ -10,7 +10,8 @@ from rich.markup import escape
 from itbench.cli.commands.list._usage import USAGE_COLUMN, add_usage, usage_option
 from itbench.cli.options import format_option
 from itbench.cli.render import Column, render_rows
-from itbench.models.fault import FAULT_CATALOG
+from itbench.library.fault import fault_library
+from itbench.statistics import ITBenchUsageSubject
 
 
 def _status_cell(row: Mapping[str, Any]) -> str:
@@ -38,7 +39,7 @@ _COLUMNS = [
 def list_faults(tag: str | None, platform: str | None, show_usage: bool, output_format: str) -> None:
     """List all available faults."""
     rows: list[dict[str, Any]] = []
-    for slug, fault in sorted(FAULT_CATALOG.items()):
+    for slug, fault in sorted(fault_library.items()):
         if platform and fault.platform.lower() != platform.lower():
             continue
         if tag and tag not in fault.tags:
@@ -55,7 +56,7 @@ def list_faults(tag: str | None, platform: str | None, show_usage: bool, output_
             }
         )
     if show_usage:
-        add_usage(rows, "slug", "faults")
+        add_usage(rows, "slug", ITBenchUsageSubject.FAULTS)
 
     render_rows(
         rows,

@@ -4,13 +4,12 @@ from pathlib import Path
 
 import click
 
-from itbench.cli.render import console, dump_structured, emit_structured, warn_skipped_scenario
-from itbench.models.application import APPLICATION_CATALOG
-from itbench.models.fault import FAULT_CATALOG
-from itbench.models.waiter import WAITER_CATALOG
-from itbench.repository import repository
-from itbench.utils.scenarios import load_scenario_docs
-from itbench.utils.statistics import build_report
+from itbench.cli.render import emit_structured, report_written, warn_skipped_scenario, write_structured
+from itbench.library.application import application_library
+from itbench.library.fault import fault_library
+from itbench.library.scenario import scenario_library
+from itbench.library.waiter import waiter_collection
+from itbench.statistics import ITBenchLibraryStatistics
 
 
 @click.command(
@@ -34,17 +33,17 @@ from itbench.utils.statistics import build_report
 )
 def generate_statistics_command(output_format: str, output_path: Path | None) -> None:
     """Print a statistics report for the whole library, or write it to --output."""
-    scenarios = load_scenario_docs(repository.scenarios, on_error=warn_skipped_scenario)
-    report = build_report(
-        scenarios,
-        {"faults": FAULT_CATALOG, "applications": APPLICATION_CATALOG, "waiters": WAITER_CATALOG},
-        inactive_faults=[slug for slug, fault in FAULT_CATALOG.items() if fault.is_inactive],
+    statistics = ITBenchLibraryStatistics(
+        fault_library,
+        application_library,
+        waiter_collection,
+        scenario_library.scenarios(on_error=warn_skipped_scenario),
     )
+    report = statistics.report()
 
     if output_path is None:
         emit_structured(report, output_format)
         return
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(dump_structured(report, output_format) + "\n", encoding="utf-8")
-    console.print(f"[green]Generated statistics → {output_path}[/green]", soft_wrap=True)
+    write_structured(report, output_format, output_path)
+    report_written("Generated statistics", output_path)

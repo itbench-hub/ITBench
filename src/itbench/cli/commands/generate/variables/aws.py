@@ -6,7 +6,8 @@ import click
 import questionary
 
 from itbench.ansible import AnsibleVaultError, vault
-from itbench.cli.render import confirm_or_cancel, console
+from itbench.cli.prompt import ask
+from itbench.cli.render import confirm_or_cancel, console, report_written
 from itbench.repository import repository
 
 
@@ -19,17 +20,9 @@ def _prompt() -> dict[str, str]:
     """Interactively collect AWS credentials."""
     console.print("[bold]Configure AWS credentials[/bold]\n")
 
-    region = questionary.text("AWS region:", default="us-east-1").ask()
-    if region is None:
-        raise click.Abort()
-
-    access_key_id = questionary.text("Access key ID:").ask()
-    if access_key_id is None:
-        raise click.Abort()
-
-    secret_access_key = questionary.password("Secret access key:").ask()
-    if secret_access_key is None:
-        raise click.Abort()
+    region = ask(questionary.text("AWS region:", default="us-east-1"))
+    access_key_id = ask(questionary.text("Access key ID:"))
+    secret_access_key = ask(questionary.password("Secret access key:"))
 
     return {
         "aws_region": region,
@@ -63,4 +56,5 @@ def variables_aws_command(yes: bool) -> None:
     except AnsibleVaultError as exc:
         raise click.ClickException(str(exc)) from exc
     written = repository.write_group_vars("all", "aws", vault.dump(doc))
-    console.print(f"\n[green]AWS credentials written → {written}[/green]", soft_wrap=True)
+    console.print()
+    report_written("AWS credentials written", written)

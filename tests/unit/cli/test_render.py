@@ -2,6 +2,7 @@
 
 import json
 
+from pathlib import Path
 from unittest.mock import patch
 
 import click
@@ -11,7 +12,15 @@ import yaml
 from click.testing import CliRunner, Result
 
 from itbench.cli.options import format_option
-from itbench.cli.render import Column, confirm_or_cancel, fail, render_rows
+from itbench.cli.render import (
+    Column,
+    confirm_or_cancel,
+    fail,
+    print_yaml,
+    render_rows,
+    report_written,
+    write_structured,
+)
 
 
 def _invoke(rows: list[dict], output_format: str, **kwargs) -> Result:
@@ -116,3 +125,38 @@ def test_confirm_or_cancel_returns_true_when_accepted() -> None:
         mock_confirm.return_value.ask.return_value = True
 
         assert confirm_or_cancel("Sure?", yes=False) is True
+
+
+def test_write_structured_creates_the_parent_directory_and_ends_with_a_newline(tmp_path: Path) -> None:
+    path = tmp_path / "a" / "b" / "out.json"
+
+    write_structured({"key": [1, 2]}, "json", path)
+
+    text = path.read_text(encoding="utf-8")
+    assert text.endswith("}\n")
+    assert json.loads(text) == {"key": [1, 2]}
+
+
+def test_write_structured_writes_yaml(tmp_path: Path) -> None:
+    path = tmp_path / "out.yaml"
+
+    write_structured({"key": "value"}, "yaml", path)
+
+    assert path.read_text(encoding="utf-8") == "key: value\n"
+
+
+def test_report_written_escapes_paths_containing_brackets(capsys: pytest.CaptureFixture[str]) -> None:
+    path = Path("/tmp/[special]/file.yaml")
+    report_written("Configuration written", path)
+
+    captured = capsys.readouterr().out
+    assert "Configuration written → /tmp/[special]/file.yaml" in captured
+
+
+def test_print_yaml_renders_indented_yaml_without_markup(capsys: pytest.CaptureFixture[str]) -> None:
+    data = {"key": "[not markup]", "nested": {"list": [1, 2]}}
+    print_yaml(data)
+
+    captured = capsys.readouterr().out
+    assert "  key: '[not markup]'" in captured or "  key: [not markup]" in captured
+    assert "    list:" in captured

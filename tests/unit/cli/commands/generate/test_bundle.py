@@ -9,7 +9,7 @@ import yaml
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
+from itbench.ansible import AnsibleRunnerInvocation, AnsibleRunnerInvocationError
 from itbench.cli.commands.generate.bundle import generate_bundle_command
 from itbench.run import ITBenchRun, ITBenchTrial
 from itbench.workspace import workspace
@@ -96,7 +96,7 @@ def test_generate_bundle_reports_a_missing_deployment(tmp_path: Path) -> None:
 
 
 def test_generate_bundle_playbook_failure(tmp_path: Path) -> None:
-    error = AnsiblePlaybookError("manage_environment.yaml", 2, tmp_path)
+    error = AnsibleRunnerInvocationError("manage_environment.yaml", 2, tmp_path)
 
     with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
         result = CliRunner().invoke(generate_bundle_command, ["--kubeconfig", str(_kubeconfig(tmp_path))])

@@ -14,15 +14,12 @@ from click.testing import CliRunner
 from itbench.cli.commands.list.applications import list_applications
 from itbench.cli.commands.list.faults import list_faults
 from itbench.cli.commands.list.waiters import list_waiters
-from itbench.models.application import APPLICATION_CATALOG
-from itbench.models.fault import FAULT_CATALOG
-from itbench.models.waiter import WAITER_CATALOG
 
 _WIDE = {"COLUMNS": "300"}
 
-_FAULT = next(iter(FAULT_CATALOG))
-_APPLICATION = next(iter(APPLICATION_CATALOG))
-_WAITER = next(iter(WAITER_CATALOG))
+_FAULT = "scaled-to-zero-kubernetes-workload"
+_APPLICATION = "opentelemetry-demo"
+_WAITER = "pause-execution"
 
 # (command, key of the id field in each row, id used by the scenarios below)
 _COMMANDS = [
@@ -36,7 +33,7 @@ _EXPECTED_SCENARIOS = {"slug": [2, 10], "id": [2]}
 
 
 @pytest.fixture
-def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def library(library_root: Path) -> Path:
     scenarios: dict[str, dict[str, Any]] = {
         "2": {
             "environment": {"applications": [{"id": _APPLICATION}]},
@@ -53,11 +50,10 @@ def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         },
     }
     for name, data in scenarios.items():
-        directory = tmp_path / "library" / "scenarios" / name
+        directory = library_root / "library" / "scenarios" / name
         directory.mkdir(parents=True)
         (directory / "scenario.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
-    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
-    return tmp_path / "library"
+    return library_root / "library"
 
 
 @pytest.mark.parametrize(("command", "key", "item_id"), _COMMANDS)

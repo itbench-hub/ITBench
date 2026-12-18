@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
-from itbench.ansible import AnsiblePlaybookError, AnsibleRunnerInvocation
+from itbench.ansible import AnsibleRunnerInvocation, AnsibleRunnerInvocationError
 from itbench.cli.commands.remove.faults import remove_faults
 from itbench.run import ITBenchRun
 from itbench.workspace import workspace
@@ -46,7 +46,7 @@ def test_remove_faults_works_on_the_given_trial() -> None:
 
 
 def test_remove_faults_playbook_failure(tmp_path: Path) -> None:
-    error = AnsiblePlaybookError("manage_faults.yaml", 2, tmp_path)
+    error = AnsibleRunnerInvocationError("manage_faults.yaml", 2, tmp_path)
 
     with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
         result = CliRunner().invoke(remove_faults, ["--kubeconfig", "/kube.conf"])

@@ -6,7 +6,8 @@ import click
 import questionary
 import yaml
 
-from itbench.cli.render import confirm_or_cancel, console
+from itbench.cli.prompt import ask
+from itbench.cli.render import confirm_or_cancel, console, report_written
 from itbench.repository import repository
 
 
@@ -19,17 +20,9 @@ def _prompt() -> dict[str, str]:
     """Interactively collect S3 bucket variables."""
     console.print("[bold]Configure S3 bucket variables[/bold]\n")
 
-    bucket = questionary.text("S3 bucket name:").ask()
-    if bucket is None:
-        raise click.Abort()
-
-    endpoint = questionary.text("S3 endpoint URL:").ask()
-    if endpoint is None:
-        raise click.Abort()
-
-    directory = questionary.text("Directory in S3 bucket:", default="itbench").ask()
-    if directory is None:
-        raise click.Abort()
+    bucket = ask(questionary.text("S3 bucket name:"))
+    endpoint = ask(questionary.text("S3 endpoint URL:"))
+    directory = ask(questionary.text("Directory in S3 bucket:", default="itbench"))
 
     return {
         "storage_s3_bucket": bucket,
@@ -51,4 +44,5 @@ def variables_s3_command(yes: bool) -> None:
     doc = _prompt()
     content = yaml.safe_dump(doc, default_flow_style=False, explicit_start=True, sort_keys=False)
     written = repository.write_group_vars("storage", "s3", content)
-    console.print(f"\n[green]S3 variables written → {written}[/green]", soft_wrap=True)
+    console.print()
+    report_written("S3 variables written", written)

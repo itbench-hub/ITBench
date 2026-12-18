@@ -137,6 +137,7 @@ def test_trial_workspace_paths(tmp_path: Path) -> None:
     assert trial.invocations_directory == tmp_path / "1" / ".ansible" / "invocations"
     assert trial.passwords_directory == tmp_path / "1" / ".ansible" / "passwords"
     assert trial.artifacts_directory == tmp_path / "1" / "artifacts"
+    assert trial.ground_truth_file == tmp_path / "1" / "ground-truth.yaml"
 
     assert trial.invocation_directory("abc") == tmp_path / "1" / ".ansible" / "invocations" / "abc"
     assert not trial.directory.exists()

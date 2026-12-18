@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from itbench.bundle import ITBenchAgentBundle
+from itbench.bundle import ITBenchAgentBundle, ITBenchAgentBundleError
 from itbench.workspace import ITBenchTrialWorkspace
 
 MCP = {
@@ -132,7 +132,9 @@ def test_a_missing_mcp_file_asks_for_a_deployment(tmp_path: Path, kubeconfig: Pa
     workspace = ITBenchTrialWorkspace(tmp_path / "trial")
     workspace.ensure()
 
-    with pytest.raises(RuntimeError, match="deploy environment"):
+    assert issubclass(ITBenchAgentBundleError, RuntimeError)
+
+    with pytest.raises(ITBenchAgentBundleError, match="deploy environment"):
         ITBenchAgentBundle(workspace).generate(kubeconfig)
 
 
@@ -142,5 +144,5 @@ def test_a_kubeconfig_without_a_current_context_is_rejected(
     path = tmp_path / "config"
     path.write_text(yaml.safe_dump({"clusters": [], "contexts": []}), encoding="utf-8")
 
-    with pytest.raises(RuntimeError, match="no current context"):
+    with pytest.raises(ITBenchAgentBundleError, match="no current context"):
         ITBenchAgentBundle(trial_workspace).generate(path)

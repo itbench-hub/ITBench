@@ -12,8 +12,11 @@ from typing import Any
 
 import click
 
-from itbench.cli.render import exit_not_found
-from itbench.repository import repository
+from rich.markup import escape
+
+from itbench.cli.render import exit_not_found, fail
+from itbench.library.base import ITBenchLibraryError
+from itbench.library.scenario import ITBenchScenario, scenario_library
 from itbench.run import DEFAULT_RUN_ID, DEFAULT_SCENARIO, ITBenchRun
 
 OUTPUT_FORMATS = ("table", "json", "yaml")
@@ -47,10 +50,18 @@ class ScenarioParamType(click.ParamType):
                 scenario_id = int(str(value))
             except ValueError:
                 self.fail(f"{value!r} is not a valid integer.", param, ctx)
-        if not repository.contains_scenario(scenario_id):
-            known = [str(i) for i in repository.scenario_ids()]
+        if scenario_id not in scenario_library.ids:
+            known = [str(i) for i in scenario_library.ids]
             exit_not_found("Scenario", str(scenario_id), known, "itbench list scenarios")
         return scenario_id
+
+
+def load_scenario(scenario_id: int) -> ITBenchScenario:
+    """Load a scenario of the library, reporting why on stderr and exiting with status 1 when it does not load."""
+    try:
+        return scenario_library.get(scenario_id)
+    except ITBenchLibraryError as exc:
+        fail(f"[red]{escape(str(exc))}[/red]")
 
 
 def detail_format_option[F: Callable[..., Any]](func: F) -> F:

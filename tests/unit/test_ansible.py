@@ -15,9 +15,10 @@ from ansible.parsing.vault import VaultLib, VaultSecret
 from ansible_runner.exceptions import AnsibleRunnerException
 
 from itbench.ansible import (
-    AnsiblePlaybookError,
     AnsibleRunner,
+    AnsibleRunnerError,
     AnsibleRunnerInvocation,
+    AnsibleRunnerInvocationError,
     AnsibleRunnerOrchestratorInvocation,
     AnsibleRunnerTrialInvocation,
     AnsibleVault,
@@ -303,9 +304,11 @@ def test_the_playbook_error_carries_the_captured_output(runner: AnsibleRunner) -
     invocation = runner.orchestrator_invocation("my.yaml")
     result = _result(rc=2, output="TASK [boom] failed")
 
-    with patch("ansible_runner.run", return_value=result), pytest.raises(AnsiblePlaybookError) as excinfo:
+    with patch("ansible_runner.run", return_value=result), pytest.raises(AnsibleRunnerInvocationError) as excinfo:
         invocation.run()
 
+    assert issubclass(AnsibleRunnerInvocationError, AnsibleRunnerError)
+    assert issubclass(AnsibleRunnerError, RuntimeError)
     assert excinfo.value.rc == 2
     assert excinfo.value.playbook == "my.yaml"
     assert excinfo.value.output == "TASK [boom] failed"
@@ -316,7 +319,7 @@ def test_the_playbook_error_carries_the_captured_output(runner: AnsibleRunner) -
 def test_the_playbook_error_has_no_output_when_it_was_streamed(runner: AnsibleRunner) -> None:
     result = _result(rc=2, output="already streamed")
 
-    with patch("ansible_runner.run", return_value=result), pytest.raises(AnsiblePlaybookError) as excinfo:
+    with patch("ansible_runner.run", return_value=result), pytest.raises(AnsibleRunnerInvocationError) as excinfo:
         runner.orchestrator_invocation("my.yaml").run(verbose=True)
 
     assert excinfo.value.output == ""
@@ -326,7 +329,7 @@ def test_the_playbook_error_has_no_output_when_the_stdout_is_missing(runner: Ans
     result = _result(rc=2)
     type(result).stdout = PropertyMock(side_effect=AnsibleRunnerException("stdout missing"))
 
-    with patch("ansible_runner.run", return_value=result), pytest.raises(AnsiblePlaybookError) as excinfo:
+    with patch("ansible_runner.run", return_value=result), pytest.raises(AnsibleRunnerInvocationError) as excinfo:
         runner.orchestrator_invocation("my.yaml").run()
 
     assert excinfo.value.output == ""

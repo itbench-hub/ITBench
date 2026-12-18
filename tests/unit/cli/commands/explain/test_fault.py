@@ -8,32 +8,32 @@ import yaml
 from click.testing import CliRunner
 
 from itbench.cli.commands.explain.fault import _placeholder_name, _render_fault, _target_example, explain_fault
-from itbench.models.fault import (
-    FAULT_CATALOG,
-    Fault,
-    FaultConvertedStatus,
-    FaultRetiredStatus,
-    FaultStatus,
-    FaultTags,
-    FaultTargetReference,
+from itbench.library.fault import fault_library
+from itbench.models.entries.fault import (
+    ConvertedStatus,
+    ITBenchLibraryFaultEntry,
     PrometheusAlertNames,
+    RetiredStatus,
+    Status,
+    Tags,
+    TargetReference,
 )
+from itbench.models.entries.platform import ITBenchPlatform
 from itbench.models.kubernetes import KubernetesObjectKind
-from itbench.models.platform import Platform
 
 
-def _fault(**overrides: object) -> Fault:
+def _fault(**overrides: object) -> ITBenchLibraryFaultEntry:
     values: dict[str, object] = {
         "name": "Sample Fault",
         "description": "Does something.",
         "expectation": "Something breaks.",
-        "platform": Platform.Kubernetes,
+        "platform": ITBenchPlatform.Kubernetes,
         "signals": {"prometheus": {"alerts": [{"name": PrometheusAlertNames.KubePodNotReady}]}},
-        "tags": [FaultTags.Code],
-        "targets": [FaultTargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
+        "tags": [Tags.Code],
+        "targets": [TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload)],
     }
     values.update(overrides)
-    return Fault.model_validate(values)
+    return ITBenchLibraryFaultEntry.model_validate(values)
 
 
 def test_placeholder_name_workload() -> None:
@@ -72,17 +72,17 @@ def test_target_example_unknown_class() -> None:
 
 def test_explain_fault_known_slug() -> None:
     runner = CliRunner()
-    slug = next(iter(FAULT_CATALOG))
+    slug = next(iter(fault_library))
 
     result = runner.invoke(explain_fault, [slug])
 
     assert result.exit_code == 0
-    assert FAULT_CATALOG[slug].name in result.output
+    assert fault_library[slug].name in result.output
 
 
 def test_explain_fault_shows_sections() -> None:
     runner = CliRunner()
-    slug = next(iter(FAULT_CATALOG))
+    slug = next(iter(fault_library))
 
     result = runner.invoke(explain_fault, [slug])
 
@@ -92,7 +92,7 @@ def test_explain_fault_shows_sections() -> None:
 
 
 def test_explain_fault_example_includes_slug_and_targets() -> None:
-    slug = next(s for s, f in FAULT_CATALOG.items() if f.targets)
+    slug = next(s for s, f in fault_library.items() if f.targets)
 
     result = CliRunner().invoke(explain_fault, [slug], env={"COLUMNS": "200"})
 
@@ -102,7 +102,7 @@ def test_explain_fault_example_includes_slug_and_targets() -> None:
 
 
 def test_explain_fault_shows_retired_status() -> None:
-    retired = [s for s, f in FAULT_CATALOG.items() if f.status is not None and f.status.retired is not None]
+    retired = [s for s, f in fault_library.items() if f.status is not None and f.status.retired is not None]
     if not retired:
         pytest.skip("No retired faults in the catalog")
     slug = retired[0]
@@ -114,7 +114,7 @@ def test_explain_fault_shows_retired_status() -> None:
 
 
 def test_explain_fault_without_status_has_no_status_section() -> None:
-    active = [s for s, f in FAULT_CATALOG.items() if f.status is None]
+    active = [s for s, f in fault_library.items() if f.status is None]
     if not active:
         pytest.skip("No faults without a status in the catalog")
     slug = active[0]
@@ -129,9 +129,9 @@ def test_render_fault_converted_status_points_to_waiter(capsys: pytest.CaptureFi
         signals={},
         tags=[],
         targets=[],
-        status=FaultStatus(
-            converted=FaultConvertedStatus(id="pause-execution", version="1.0.0"),
-            retired=FaultRetiredStatus(reason="Replaced.", version="1.0.0"),
+        status=Status(
+            converted=ConvertedStatus(id="pause-execution", version="1.0.0"),
+            retired=RetiredStatus(reason="Replaced.", version="1.0.0"),
         ),
     )
 
@@ -171,18 +171,18 @@ def test_render_fault_example_is_valid_yaml(capsys: pytest.CaptureFixture[str]) 
 
 
 def test_explain_fault_json_output() -> None:
-    slug = next(iter(FAULT_CATALOG))
+    slug = next(iter(fault_library))
 
     result = CliRunner().invoke(explain_fault, [slug, "--format", "json"])
 
     assert result.exit_code == 0
     data = json.loads(result.output)
     assert data["id"] == slug
-    assert data["name"] == FAULT_CATALOG[slug].name
+    assert data["name"] == fault_library[slug].name
 
 
 def test_explain_fault_yaml_output() -> None:
-    slug = next(iter(FAULT_CATALOG))
+    slug = next(iter(fault_library))
 
     result = CliRunner().invoke(explain_fault, [slug, "--format", "yaml"])
 
@@ -201,7 +201,7 @@ def test_explain_fault_unknown_slug() -> None:
 
 
 def test_explain_fault_unknown_slug_suggests_close_match() -> None:
-    slug = next(iter(FAULT_CATALOG))
+    slug = next(iter(fault_library))
 
     result = CliRunner().invoke(explain_fault, [slug[:-1]])
 

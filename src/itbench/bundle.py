@@ -17,6 +17,10 @@ import yaml
 from itbench.workspace import ITBenchTrialWorkspace
 
 
+class ITBenchAgentBundleError(RuntimeError):
+    """Raised when an agent bundle cannot be generated."""
+
+
 class ITBenchAgentBundle:
     """The ``bundle.json`` of one trial, and the files it is made of.
 
@@ -45,10 +49,10 @@ class ITBenchAgentBundle:
             (c["context"] for c in data.get("contexts", []) if c["name"] == data.get("current-context")), None
         )
         if context is None:
-            raise RuntimeError(f"Kubeconfig '{kubeconfig}' has no current context.")
+            raise ITBenchAgentBundleError(f"Kubeconfig '{kubeconfig}' has no current context.")
         entry = next((c["cluster"] for c in data.get("clusters", []) if c["name"] == context["cluster"]), None)
         if entry is None:
-            raise RuntimeError(f"Kubeconfig '{kubeconfig}' has no cluster '{context['cluster']}'.")
+            raise ITBenchAgentBundleError(f"Kubeconfig '{kubeconfig}' has no cluster '{context['cluster']}'.")
 
         cluster = dict(entry)
         authority = cluster.pop("certificate-authority", None)
@@ -82,32 +86,42 @@ class ITBenchAgentBundle:
                 credentials.
 
         Raises:
-            RuntimeError: If ``mcp.json`` is missing, or *kubeconfig* has no current context or cluster.
+            ITBenchAgentBundleError: If ``mcp.json`` is missing, or *kubeconfig* has no current context or cluster.
         """
-        artifacts = self._trial_workspace.artifacts_directory
-        mcp_path = artifacts / self.MCP_FILE
-        if not mcp_path.is_file():
-            raise RuntimeError(f"'{mcp_path}' does not exist. Run `itbench deploy environment` for this trial first.")
-        mcp = json.loads(mcp_path.read_text(encoding="utf-8"))["mcp"]
-
+        mcp = self._read_mcp()
         cluster = self._cluster_entry(Path(kubeconfig).expanduser())
-        kubeconfigs: dict[str, dict[str, Any] | None] = {}
-        for mission, file_name in self.TOKEN_FILES:
-            token_path = artifacts / file_name
-            kubeconfigs[mission] = (
-                self._kubeconfig(cluster, mission, token_path.read_text(encoding="utf-8").strip())
-                if token_path.is_file()
-                else None
-            )
-
         document = {
             "mcp_servers": {
                 name: mcp["servers"][name]["endpoint"] if mcp["servers"][name]["enabled"] else None
                 for name in self.SERVERS
             },
             "mcp_certificate": mcp["certificateAuthority"]["certificate"],
-            "kubeconfigs": kubeconfigs,
+            "kubeconfigs": self._kubeconfigs(cluster),
         }
+        self._write(document)
+        return self.path
+
+    def _read_mcp(self) -> dict[str, Any]:
+        """The ``mcp`` object of ``mcp.json``."""
+        mcp_path = self._trial_workspace.artifacts_directory / self.MCP_FILE
+        if not mcp_path.is_file():
+            raise ITBenchAgentBundleError(
+                f"'{mcp_path}' does not exist. Run `itbench deploy environment` for this trial first."
+            )
+        return json.loads(mcp_path.read_text(encoding="utf-8"))["mcp"]
+
+    def _kubeconfigs(self, cluster: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
+        """The kubeconfig of each agent whose token exists, and null for the others."""
+        kubeconfigs: dict[str, dict[str, Any] | None] = {}
+        for mission, file_name in self.TOKEN_FILES:
+            token_path = self._trial_workspace.artifacts_directory / file_name
+            kubeconfigs[mission] = (
+                self._kubeconfig(cluster, mission, token_path.read_text(encoding="utf-8").strip())
+                if token_path.is_file()
+                else None
+            )
+        return kubeconfigs
+
+    def _write(self, document: dict[str, Any]) -> None:
         self.path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         self.path.chmod(0o600)
-        return self.path

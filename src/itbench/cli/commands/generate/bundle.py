@@ -5,7 +5,7 @@ import click
 from rich.markup import escape
 
 from itbench.ansible import runner
-from itbench.bundle import ITBenchAgentBundle
+from itbench.bundle import ITBenchAgentBundle, ITBenchAgentBundleError
 from itbench.cli.options import kubeconfig_option, trial_options, verbose_option
 from itbench.cli.playbook import run_step
 from itbench.cli.render import console, fail
@@ -47,7 +47,7 @@ def generate_bundle_command(trial: ITBenchTrial, kubeconfig: str, verbose: bool)
 
     try:
         path = ITBenchAgentBundle(runner.trial_workspace(trial)).generate(kubeconfig)
-    except RuntimeError as exc:
+    except ITBenchAgentBundleError as exc:
         fail(f"[red]Bundle generation failed:[/red] {escape(str(exc))}")
 
     console.print(f"[bold green]Bundle written to {escape(str(path))}.[/bold green]", soft_wrap=True)

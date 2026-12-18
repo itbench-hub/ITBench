@@ -7,17 +7,19 @@ import yaml
 
 from click.testing import CliRunner
 
-from itbench.cli.commands.generate.documentation import _table, generate_documentation_command
-from itbench.models.application import APPLICATION_CATALOG
-from itbench.models.fault import FAULT_CATALOG
-from itbench.models.waiter import WAITER_CATALOG
+from itbench.cli.commands.generate.documentation import generate_documentation_command
+from itbench.documentation import ITBenchDocumentation
+from itbench.library.application import application_library
+from itbench.library.fault import fault_library
+from itbench.library.waiter import waiter_collection
+
+_table = ITBenchDocumentation._table
 
 
 @pytest.fixture
-def docs_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def docs_dir(library_root: Path) -> Path:
     """Point the repository root at a temporary directory and return where documentation is written."""
-    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
-    return tmp_path / "documentation" / "library"
+    return library_root / "documentation" / "library"
 
 
 def test_table_renders_header_separator_and_rows() -> None:
@@ -54,16 +56,16 @@ def test_generate_applications_documentation_content(docs_dir: Path) -> None:
     CliRunner().invoke(generate_documentation_command, [])
 
     content = (docs_dir / "applications.md").read_text(encoding="utf-8")
-    slug = next(iter(APPLICATION_CATALOG))
+    slug = next(iter(application_library))
     assert slug in content
-    assert APPLICATION_CATALOG[slug].name in content
+    assert application_library[slug].name in content
 
 
 def test_generate_faults_documentation_content(docs_dir: Path) -> None:
     CliRunner().invoke(generate_documentation_command, [])
 
     content = (docs_dir / "faults.md").read_text(encoding="utf-8")
-    slug = next(iter(sorted(FAULT_CATALOG.keys())))
+    slug = next(iter(sorted(fault_library)))
     assert slug in content
 
 
@@ -71,13 +73,13 @@ def test_generate_waiters_documentation_content(docs_dir: Path) -> None:
     CliRunner().invoke(generate_documentation_command, [])
 
     content = (docs_dir / "waiters.md").read_text(encoding="utf-8")
-    waiter_id = next(iter(WAITER_CATALOG))
+    waiter_id = next(iter(waiter_collection))
     assert waiter_id in content
-    assert WAITER_CATALOG[waiter_id].name in content
+    assert waiter_collection[waiter_id].name in content
 
 
-def test_generate_scenarios_documentation_with_scenarios(tmp_path: Path, docs_dir: Path) -> None:
-    scenario_dir = tmp_path / "library" / "scenarios" / "1"
+def test_generate_scenarios_documentation_with_scenarios(library_root: Path, docs_dir: Path) -> None:
+    scenario_dir = library_root / "library" / "scenarios" / "1"
     scenario_dir.mkdir(parents=True)
     scenario = {
         "environment": {"applications": [{"id": "opentelemetry-demo"}]},
