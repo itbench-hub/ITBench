@@ -1,0 +1,19 @@
+---
+- name: Destroy Kubernetes objects
+  hosts:
+    - localhost
+  tasks:
+    - name: Delete namespace
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: connection-storm-kubernetes-service-test
+        state: absent
+        wait: true
+
+    - name: Delete injection record
+      ansible.builtin.file:
+        path: /tmp/molecule-inject-connection-storm-kubernetes-service
+        state: absent
