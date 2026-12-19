@@ -1,13 +1,31 @@
 ---
-- name: Uninstall Prometheus Operator and Prometheus Helm release
-  kubernetes.core.helm:
-    release_name: "{{ helm_release_kube_prometheus_stack.name }}"
-    release_namespace: "{{ itbench_namespaces.observability }}"
-    release_state: absent
-    timeout: "600s"
-    wait: true
+- name: Uninstall Prometheus on Kubernetes
   when:
     - tools_cluster.platform == "kubernetes"
+  block:
+    - name: Check for existence of Prometheus resource
+      kubernetes.core.k8s_info:
+        api_version: monitoring.coreos.com/v1
+        kind: Prometheus
+      register: tools_prometheus_resource
+
+    - name: Delete Prometheus
+      kubernetes.core.k8s:
+        api_version: monitoring.coreos.com/v1
+        delete_all: true
+        kind: Prometheus
+        namespace: "{{ itbench_namespaces.observability }}"
+        state: absent
+        wait: true
+      when:
+        - tools_prometheus_resource.api_found
+
+    - name: Uninstall Prometheus Operator and Prometheus Helm release
+      kubernetes.core.helm:
+        release_name: "{{ helm_release_kube_prometheus_stack.name }}"
+        release_namespace: "{{ itbench_namespaces.observability }}"
+        release_state: absent
+        wait: true
 
 - name: Uninstall Prometheus on OpenShift
   when:
