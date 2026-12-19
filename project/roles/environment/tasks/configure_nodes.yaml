@@ -1,18 +1,11 @@
 ---
-- name: Retrieve and randomize list of worker nodes
-  ansible.builtin.set_fact:
-    environment_worker_nodes: >-
-      {{
-        query("kubernetes.core.k8s", api_version="v1", kind="Node", label_selector="!node-role.kubernetes.io/control-plane") |
-        ansible.builtin.shuffle(seed=_seed)
-      }}
-  vars:
-    _now: "{{ now(utc=true).timestamp() | ansible.builtin.int }}"
-    _seed: >-
-      {{
-        lookup("ansible.builtin.env", "ITBENCH_FAULT_INJECTION_SEED") |
-        ansible.builtin.default(_now, true)
-      }}
+- name: Retrieve worker nodes
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+    label_selectors:
+      - "!node-role.kubernetes.io/control-plane"
+  register: environment_worker_nodes
 
 - name: Fail playbook with `insuffienct worker nodes`
   ansible.builtin.fail:
@@ -20,45 +13,55 @@
       Insufficient number of worker nodes available on cluster.
       Please provision cluster with at least {{ environment_sandbox_nodes_minimum }} worker nodes
   when:
-    - environment_worker_nodes | ansible.builtin.length < environment_sandbox_nodes_minimum
+    - environment_worker_nodes.resources | ansible.builtin.length < environment_sandbox_nodes_minimum
 
-- name: Configure worker nodes for sandbox use
+- name: Select nodes for sandboxing
+  ansible.builtin.set_fact:
+    environment_nodes:
+      index: >-
+        {{
+          [
+            environment_sandbox_nodes_minimum,
+            _count // environment_sandbox_nodes_minimum
+          ] |
+          ansible.builtin.min
+        }}
+      workers: "{{ environment_worker_nodes.resources | ansible.builtin.shuffle(seed=_seed) }}"
   vars:
-    _sandbox_index: >-
+    _count: "{{ environment_worker_nodes.resources | ansible.builtin.length }}"
+    _now: "{{ now(utc=true).timestamp() | ansible.builtin.int }}"
+    _seed: >-
       {{
-        [
-          environment_sandbox_nodes_minimum,
-          (environment_worker_nodes | ansible.builtin.length) // environment_sandbox_nodes_minimum
-        ] |
-        ansible.builtin.min
+        lookup("ansible.builtin.env", "ITBENCH_FAULT_INJECTION_SEED") |
+        ansible.builtin.default(_now, true)
       }}
-  block:
-    - name: Label worker nodes with sandbox label (or remove label)
-      kubernetes.core.k8s:
-        resource_definition:
-          apiVersion: v1
-          kind: Node
-          metadata:
-            labels:
-              "itbench.io/sandbox": "{{ 'true' if node_index >= _sandbox_index else 'false' }}"
-            name: "{{ node.metadata.name }}"
-        state: patched
-      loop: "{{ environment_worker_nodes }}"
-      loop_control:
-        index_var: node_index
-        label: node/{{ node.metadata.name }}
-        loop_var: node
 
-    - name: Taint worker nodes with sandbox key (or remove previous taint)
-      kubernetes.core.k8s_taint:
+- name: Label worker nodes with sandbox label (or remove label)
+  kubernetes.core.k8s:
+    resource_definition:
+      apiVersion: v1
+      kind: Node
+      metadata:
+        labels:
+          "itbench.io/sandbox": "{{ 'true' if node_index >= environment_nodes.index else 'false' }}"
         name: "{{ node.metadata.name }}"
-        state: "{{ 'present' if node_index >= _sandbox_index else 'absent' }}"
-        taints:
-          - effect: NoSchedule
-            key: "itbench.io/sandbox"
-            value: "true"
-      loop: "{{ environment_worker_nodes }}"
-      loop_control:
-        index_var: node_index
-        label: node/{{ node.metadata.name }}
-        loop_var: node
+    state: patched
+  loop: "{{ environment_nodes.workers }}"
+  loop_control:
+    index_var: node_index
+    label: node/{{ node.metadata.name }}
+    loop_var: node
+
+- name: Taint worker nodes with sandbox key (or remove previous taint)
+  kubernetes.core.k8s_taint:
+    name: "{{ node.metadata.name }}"
+    state: "{{ 'present' if node_index >= environment_nodes.index else 'absent' }}"
+    taints:
+      - effect: NoSchedule
+        key: "itbench.io/sandbox"
+        value: "true"
+  loop: "{{ environment_nodes.workers }}"
+  loop_control:
+    index_var: node_index
+    label: node/{{ node.metadata.name }}
+    loop_var: node
