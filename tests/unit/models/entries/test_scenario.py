@@ -9,9 +9,9 @@ from itbench.models.entries.scenario import (
     FaultTarget,
     FaultWaiters,
     ITBenchLibraryScenarioEntry,
+    KubernetesTarget,
 )
 from itbench.models.entries.waiter import WaiterPauseExecution
-from itbench.models.kubernetes import KubernetesWorkload
 
 
 def test_scenario_valid() -> None:
@@ -32,11 +32,8 @@ def test_scenario_valid() -> None:
                         id=first_fault_id,
                         targets=[
                             FaultTarget(
-                                kubernetes=KubernetesWorkload(
-                                    kind="Deployment",
-                                    name="target-app",
-                                    namespace="default",
-                                )
+                                application=first_app_id,
+                                kubernetes=KubernetesTarget(kind="Deployment", name="target-app"),
                             )
                         ],
                     )

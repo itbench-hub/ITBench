@@ -25,7 +25,6 @@ All benchmark scenarios available in ITBench.
 | 58 | sre | opentelemetry-demo | scaled-to-zero-kubernetes-workload |
 | 59 | sre | opentelemetry-demo | crashing-kubernetes-workload-init-container |
 | 60 | sre | opentelemetry-demo | crashing-kubernetes-workload-init-container, unsupported-architecture-kubernetes-workload-container-image |
-| 63 | sre | opentelemetry-demo | corrupted-kubernetes-secret-credentials |
 | 64 | ciso | bank-of-anthos | missing-resource-limits-kyverno-policy |
 | 65 | ciso | bank-of-anthos | historical-context-lacking-kyverno-policy |
 | 67 | sre | opentelemetry-demo | invalid-kubernetes-service-selector |

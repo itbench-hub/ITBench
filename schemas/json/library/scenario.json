@@ -14,12 +14,110 @@
                     "description": "Application slug identifier.",
                     "title": "Id",
                     "type": "string"
+                },
+                "settings": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ApplicationSettingsOverride"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Settings that override the defaults of the application for this scenario."
                 }
             },
             "required": [
                 "id"
             ],
             "title": "Application",
+            "type": "object"
+        },
+        "ApplicationKubernetesSettingsOverride": {
+            "additionalProperties": false,
+            "description": "Kubernetes settings that a scenario overrides.",
+            "properties": {
+                "namespace": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Namespace the application is deployed into, instead of the default of the application.",
+                    "title": "Namespace"
+                }
+            },
+            "title": "ApplicationKubernetesSettingsOverride",
+            "type": "object"
+        },
+        "ApplicationServiceMeshSettingsOverride": {
+            "additionalProperties": false,
+            "description": "Service mesh settings that a scenario overrides.",
+            "properties": {
+                "enabled": {
+                    "anyOf": [
+                        {
+                            "type": "boolean"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Whether the application is deployed into the service mesh, instead of the default.",
+                    "title": "Enabled"
+                },
+                "provider": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ITBenchServiceMeshProvider"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Service mesh provider, instead of the default of the application."
+                }
+            },
+            "title": "ApplicationServiceMeshSettingsOverride",
+            "type": "object"
+        },
+        "ApplicationSettingsOverride": {
+            "additionalProperties": false,
+            "description": "The settings of an application that a scenario overrides. What it leaves out keeps the application default.",
+            "properties": {
+                "kubernetes": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ApplicationKubernetesSettingsOverride"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Kubernetes settings to override."
+                },
+                "service_mesh": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ApplicationServiceMeshSettingsOverride"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Service mesh settings to override."
+                }
+            },
+            "title": "ApplicationSettingsOverride",
             "type": "object"
         },
         "Environment": {
@@ -106,47 +204,20 @@
         },
         "FaultTarget": {
             "additionalProperties": false,
-            "description": "A concrete Kubernetes object target for a scenario fault injection.",
+            "description": "An application-relative target for a scenario fault injection.\n\nThe API version and the namespace are not part of the scenario. They are resolved when the scenario runs.",
             "properties": {
+                "application": {
+                    "description": "Slug of the application that owns the targeted resource.",
+                    "title": "Application",
+                    "type": "string"
+                },
                 "kubernetes": {
-                    "description": "The Kubernetes object to target for this injection.",
-                    "discriminator": {
-                        "mapping": {
-                            "DaemonSet": "#/$defs/KubernetesWorkload",
-                            "Deployment": "#/$defs/KubernetesWorkload",
-                            "Gateway": "#/$defs/KubernetesGateway",
-                            "HorizontalPodAutoscaler": "#/$defs/KubernetesHorizontalPodAutoscaler",
-                            "Namespace": "#/$defs/KubernetesNamespace",
-                            "Secret": "#/$defs/KubernetesSecret",
-                            "Service": "#/$defs/KubernetesService",
-                            "StatefulSet": "#/$defs/KubernetesWorkload"
-                        },
-                        "propertyName": "kind"
-                    },
-                    "oneOf": [
-                        {
-                            "$ref": "#/$defs/KubernetesGateway"
-                        },
-                        {
-                            "$ref": "#/$defs/KubernetesHorizontalPodAutoscaler"
-                        },
-                        {
-                            "$ref": "#/$defs/KubernetesNamespace"
-                        },
-                        {
-                            "$ref": "#/$defs/KubernetesSecret"
-                        },
-                        {
-                            "$ref": "#/$defs/KubernetesService"
-                        },
-                        {
-                            "$ref": "#/$defs/KubernetesWorkload"
-                        }
-                    ],
-                    "title": "Kubernetes"
+                    "$ref": "#/$defs/KubernetesTarget",
+                    "description": "The Kubernetes resource to target for this injection."
                 }
             },
             "required": [
+                "application",
                 "kubernetes"
             ],
             "title": "FaultTarget",
@@ -248,57 +319,20 @@
             "title": "ITBenchPlatform",
             "type": "string"
         },
-        "KubernetesGateway": {
-            "additionalProperties": false,
-            "description": "Reference to a Kubernetes Gateway (gateway.networking.k8s.io).",
-            "properties": {
-                "apiVersion": {
-                    "const": "gateway.networking.k8s.io/v1",
-                    "default": "gateway.networking.k8s.io/v1",
-                    "description": "API version of the Kubernetes Gateway resource. Always gateway.networking.k8s.io/v1.",
-                    "title": "Apiversion",
-                    "type": "string"
-                },
-                "kind": {
-                    "const": "Gateway",
-                    "default": "Gateway",
-                    "description": "Kind of the Kubernetes resource. Always Gateway.",
-                    "title": "Kind",
-                    "type": "string"
-                },
-                "name": {
-                    "description": "Name of the Kubernetes resource.",
-                    "title": "Name",
-                    "type": "string"
-                },
-                "namespace": {
-                    "description": "Namespace of the Gateway.",
-                    "title": "Namespace",
-                    "type": "string"
-                }
-            },
-            "required": [
-                "name",
-                "namespace"
+        "ITBenchServiceMeshProvider": {
+            "description": "Supported service mesh providers.",
+            "enum": [
+                "istio"
             ],
-            "title": "KubernetesGateway",
-            "type": "object"
+            "title": "ITBenchServiceMeshProvider",
+            "type": "string"
         },
-        "KubernetesHorizontalPodAutoscaler": {
+        "KubernetesTarget": {
             "additionalProperties": false,
-            "description": "Reference to a Kubernetes Horizontal Pod Autoscaler.",
+            "description": "A logical Kubernetes resource reference, relative to the application that owns it.",
             "properties": {
-                "apiVersion": {
-                    "const": "autoscaling/v2",
-                    "default": "autoscaling/v2",
-                    "description": "API version of the Kubernetes Horizontal Pod Autoscaler resource. Always autoscaling/v2.",
-                    "title": "Apiversion",
-                    "type": "string"
-                },
                 "kind": {
-                    "const": "HorizontalPodAutoscaler",
-                    "default": "HorizontalPodAutoscaler",
-                    "description": "Kind of the Kubernetes resource. Always HorizontalPodAutoscaler.",
+                    "description": "Kind of the Kubernetes resource (e.g. Deployment, Service, Secret).",
                     "title": "Kind",
                     "type": "string"
                 },
@@ -306,126 +340,13 @@
                     "description": "Name of the Kubernetes resource.",
                     "title": "Name",
                     "type": "string"
-                },
-                "namespace": {
-                    "description": "Namespace of the Kubernetes Horizontal Pod Autoscaler.",
-                    "title": "Namespace",
-                    "type": "string"
                 }
             },
             "required": [
-                "name",
-                "namespace"
-            ],
-            "title": "KubernetesHorizontalPodAutoscaler",
-            "type": "object"
-        },
-        "KubernetesNamespace": {
-            "additionalProperties": false,
-            "description": "Reference to a Kubernetes Namespace.",
-            "properties": {
-                "apiVersion": {
-                    "const": "v1",
-                    "default": "v1",
-                    "description": "API version of the Kubernetes Namespace resource. Always v1.",
-                    "title": "Apiversion",
-                    "type": "string"
-                },
-                "kind": {
-                    "const": "Namespace",
-                    "default": "Namespace",
-                    "description": "Kind of the Kubernetes resource. Always Namespace.",
-                    "title": "Kind",
-                    "type": "string"
-                },
-                "name": {
-                    "description": "Name of the Kubernetes resource.",
-                    "title": "Name",
-                    "type": "string"
-                },
-                "namespace": {
-                    "default": null,
-                    "description": "Namespaces are cluster-scoped; this field is always None.",
-                    "title": "Namespace",
-                    "type": "null"
-                }
-            },
-            "required": [
+                "kind",
                 "name"
             ],
-            "title": "KubernetesNamespace",
-            "type": "object"
-        },
-        "KubernetesSecret": {
-            "additionalProperties": false,
-            "description": "Reference to a Kubernetes Secret.",
-            "properties": {
-                "apiVersion": {
-                    "const": "v1",
-                    "default": "v1",
-                    "description": "API version of the Kubernetes Secret resource. Always v1.",
-                    "title": "Apiversion",
-                    "type": "string"
-                },
-                "kind": {
-                    "const": "Secret",
-                    "default": "Secret",
-                    "description": "Kind of the Kubernetes resource. Always Secret.",
-                    "title": "Kind",
-                    "type": "string"
-                },
-                "name": {
-                    "description": "Name of the Kubernetes resource.",
-                    "title": "Name",
-                    "type": "string"
-                },
-                "namespace": {
-                    "description": "Namespace of the Secret.",
-                    "title": "Namespace",
-                    "type": "string"
-                }
-            },
-            "required": [
-                "name",
-                "namespace"
-            ],
-            "title": "KubernetesSecret",
-            "type": "object"
-        },
-        "KubernetesService": {
-            "additionalProperties": false,
-            "description": "Reference to a Kubernetes Service.",
-            "properties": {
-                "apiVersion": {
-                    "const": "v1",
-                    "default": "v1",
-                    "description": "API version of the Kubernetes Service resource. Always v1.",
-                    "title": "Apiversion",
-                    "type": "string"
-                },
-                "kind": {
-                    "const": "Service",
-                    "default": "Service",
-                    "description": "Kind of the Kubernetes resource. Always Service.",
-                    "title": "Kind",
-                    "type": "string"
-                },
-                "name": {
-                    "description": "Name of the Kubernetes resource.",
-                    "title": "Name",
-                    "type": "string"
-                },
-                "namespace": {
-                    "description": "Namespace of the Service.",
-                    "title": "Namespace",
-                    "type": "string"
-                }
-            },
-            "required": [
-                "name",
-                "namespace"
-            ],
-            "title": "KubernetesService",
+            "title": "KubernetesTarget",
             "type": "object"
         },
         "KubernetesWorkload": {

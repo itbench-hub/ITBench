@@ -22,12 +22,8 @@ _SCENARIO: dict[str, Any] = {
                     "id": _FAULT,
                     "targets": [
                         {
-                            "kubernetes": {
-                                "apiVersion": "apps/v1",
-                                "kind": "Deployment",
-                                "name": "recommendation",
-                                "namespace": "otel-demo",
-                            }
+                            "application": "opentelemetry-demo",
+                            "kubernetes": {"kind": "Deployment", "name": "recommendation"},
                         }
                     ],
                 }
@@ -72,7 +68,7 @@ def test_explain_scenario_renders_header_and_faults(library_root: Path) -> None:
     assert "sre" in result.output
     assert "opentelemetry-demo" in result.output
     assert _FAULT in result.output
-    assert "Deployment recommendation (otel-demo)" in result.output
+    assert "Deployment recommendation (opentelemetry-demo)" in result.output
 
 
 def test_explain_scenario_renders_waiters(library_root: Path) -> None:
@@ -114,12 +110,8 @@ def test_explain_scenario_shows_only_used_waiter_column(library_root: Path) -> N
 
 def test_explain_scenario_escapes_markup(library_root: Path) -> None:
     target = {
-        "kubernetes": {
-            "apiVersion": "apps/v1",
-            "kind": "Deployment",
-            "name": "[bold]recommendation[/bold]",
-            "namespace": "otel-demo",
-        }
+        "application": "opentelemetry-demo",
+        "kubernetes": {"kind": "Deployment", "name": "[bold]recommendation[/bold]"},
     }
     scenario = {
         "environment": {"applications": [], "domains": []},

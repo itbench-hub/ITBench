@@ -17,6 +17,8 @@ from itbench.ground_truth import (
     ITBenchGroundTruthGeneratorError,
 )
 from itbench.library.fault import fault_library
+from itbench.models.entries.targets import ITBenchLibraryTargetsEntry
+from itbench.models.kubernetes import KUBERNETES_KIND_CLASSES
 from itbench.models.records.ground_truth import (
     ChangeOperation,
     ITBenchScenarioGroundTruth,
@@ -63,9 +65,33 @@ REPLICAS = "$.spec.replicas"
 CHECKOUT_IMAGE = "$.spec.template.spec.containers[?(@.name=='checkout')].image"
 
 
-def derive_ground_truth(root: Path) -> ITBenchScenarioGroundTruth:
-    """Derive the ground truth of the trial in *root*, with the faults of the real library."""
-    return ITBenchGroundTruthGenerator(root, fault_library).scenario()
+def derive_ground_truth(
+    root: Path, catalog: dict[str, ITBenchLibraryTargetsEntry] | None = None
+) -> ITBenchScenarioGroundTruth:
+    """Derive the ground truth of the trial in *root*, with the faults of the real library and a targets *catalog*."""
+    return ITBenchGroundTruthGenerator(root, fault_library, catalog).scenario()
+
+
+def otel_demo_catalog() -> dict[str, ITBenchLibraryTargetsEntry]:
+    """The targets of an application that has a Deployment and a Service for checkout, and a Deployment for cart."""
+    entry = ITBenchLibraryTargetsEntry.model_validate(
+        {
+            "application": "opentelemetry-demo",
+            "native": {"kubernetes": {"deployments": ["cart", "checkout"], "services": ["checkout"]}},
+        }
+    )
+    return {entry.id: entry}
+
+
+def resolved_target(kind: str, name: str, namespace: str = "otel-demo") -> dict[str, Any]:
+    """A target the way ``ITBenchScenarioLibrary.resolve_target`` hands it to Ansible, which writes it to the record."""
+    return KUBERNETES_KIND_CLASSES[kind](kind=kind, name=name, namespace=namespace).model_dump(
+        mode="json", by_alias=True, exclude_none=True
+    )
+
+
+def service(name: str, *, namespace: str = "otel-demo") -> dict[str, Any]:
+    return {"apiVersion": "v1", "kind": "Service", "metadata": {"name": name, "namespace": namespace}}
 
 
 def write_json(path: Path, content: Any) -> None:
@@ -861,6 +887,102 @@ def test_waiter_objects_are_reported_apart_from_unchanged(tmp_path: Path) -> Non
     ]
     assert injection.entities.unchanged.kubernetes == []
     assert [o.name for o in injection.entities.faulted.kubernetes] == ["checkout"]
+
+
+def test_resolved_targets_of_the_record_name_the_solution_object(tmp_path: Path) -> None:
+    target = resolved_target("Deployment", "checkout")
+    assert target == {"apiVersion": "apps/v1", "kind": "Deployment", "name": "checkout", "namespace": "otel-demo"}
+    write_group(tmp_path)
+    write_injection(
+        tmp_path,
+        "valkey-workload-out-of-memory",
+        entries=(entry("modified", "Deployment", "checkout", paths=(REPLICAS,)),),
+        targets=(target,),
+    )
+    write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout"))])
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    assert len(injection.solutions) == 2
+    for solution in injection.solutions:
+        [step] = solution.steps
+        assert (step.object.api_version, step.object.kind, step.object.name, step.object.namespace) == (
+            "apps/v1",
+            "Deployment",
+            "checkout",
+            "otel-demo",
+        )
+
+
+def test_the_companions_of_a_faulted_object_in_the_targets_catalog_are_impacted(tmp_path: Path) -> None:
+    scale_checkout_to_zero(tmp_path)
+    write_topology(
+        tmp_path,
+        [
+            (BEFORE, "ADDED", workload("checkout")),
+            (AFTER, "MODIFIED", workload("checkout", replicas=0, ready=0)),
+            (BEFORE, "ADDED", service("checkout")),
+            (BEFORE, "ADDED", service("cart")),
+            (BEFORE, "ADDED", workload("cart")),
+        ],
+    )
+
+    [injection] = derive_ground_truth(tmp_path, otel_demo_catalog()).injections
+
+    assert [(o.api_version, o.kind, o.name, o.namespace) for o in injection.entities.impacted.kubernetes] == [
+        ("v1", "Service", "checkout", "otel-demo")
+    ]
+    assert [o.name for o in injection.entities.faulted.kubernetes] == ["checkout"]
+    # An impacted object is not reported again as unchanged.
+    assert sorted((o.kind, o.name) for o in injection.entities.unchanged.kubernetes) == [
+        ("Deployment", "cart"),
+        ("Service", "cart"),
+    ]
+
+
+def test_the_target_of_the_record_impacts_its_companions_when_the_fault_has_no_entries(tmp_path: Path) -> None:
+    write_group(tmp_path)
+    write_injection(tmp_path, "deleted-kubernetes-service", targets=(resolved_target("Service", "checkout"),))
+    write_topology(tmp_path, [(BEFORE, "ADDED", workload("checkout")), (BEFORE, "ADDED", service("checkout"))])
+
+    [injection] = derive_ground_truth(tmp_path, otel_demo_catalog()).injections
+
+    assert [(o.kind, o.name) for o in injection.entities.impacted.kubernetes] == [("Deployment", "checkout")]
+    assert injection.entities.unchanged.kubernetes == []
+
+
+def test_nothing_is_impacted_without_a_targets_catalog(tmp_path: Path) -> None:
+    scale_checkout_to_zero(tmp_path)
+    write_topology(
+        tmp_path,
+        [
+            (BEFORE, "ADDED", workload("checkout")),
+            (AFTER, "MODIFIED", workload("checkout", replicas=0, ready=0)),
+            (BEFORE, "ADDED", service("checkout")),
+        ],
+    )
+
+    [injection] = derive_ground_truth(tmp_path).injections
+
+    assert injection.entities.impacted.kubernetes == []
+    assert [(o.kind, o.name) for o in injection.entities.unchanged.kubernetes] == [("Service", "checkout")]
+
+
+def test_a_companion_the_catalog_does_not_list_or_in_another_namespace_is_not_impacted(tmp_path: Path) -> None:
+    scale_checkout_to_zero(tmp_path)
+    write_topology(
+        tmp_path,
+        [
+            (BEFORE, "ADDED", workload("checkout")),
+            (AFTER, "MODIFIED", workload("checkout", replicas=0, ready=0)),
+            (BEFORE, "ADDED", service("checkout", namespace="other")),
+            (BEFORE, "ADDED", {**workload("checkout"), "kind": "StatefulSet"}),
+        ],
+    )
+
+    [injection] = derive_ground_truth(tmp_path, otel_demo_catalog()).injections
+
+    assert injection.entities.impacted.kubernetes == []
 
 
 def test_several_injections_are_ordered_and_do_not_report_each_others_objects(tmp_path: Path) -> None:

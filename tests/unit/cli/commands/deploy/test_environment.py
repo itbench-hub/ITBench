@@ -11,18 +11,24 @@ from click.testing import CliRunner
 
 from itbench.ansible import AnsibleRunnerInvocation, AnsibleRunnerInvocationError
 from itbench.cli.commands.deploy.environment import deploy_environment
+from itbench.library.application import application_library
 from itbench.repository import ITBenchRepository
 from itbench.run import ITBenchRun
 from itbench.workspace import workspace
 
 _STDIN = "itbench.cli.environment_variables.sys.stdin"
 
+# The settings of every application of the library, named as the variables of the ``applications`` role.
+_APPLICATION_SETTINGS = {
+    key: value for app_id, app in application_library.items() for key, value in app.settings.variables(app_id).items()
+}
+_OTEL_SETTINGS = application_library["opentelemetry-demo"].settings.variables("opentelemetry-demo")
+
 
 @pytest.fixture
-def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ITBenchRepository:
-    """An empty repository that ``ITBENCH_REPOSITORY_PATH`` points at, so the role defaults are empty."""
-    monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path / "repository"))
-    return ITBenchRepository(tmp_path / "repository")
+def repo(library_root: Path) -> ITBenchRepository:
+    """A repository that ``ITBENCH_REPOSITORY_PATH`` points at: the role defaults are empty, the library is real."""
+    return ITBenchRepository(library_root)
 
 
 def _write_defaults(
@@ -66,6 +72,7 @@ def test_deploy_environment_full_success(repo: ITBenchRepository) -> None:
         "applications_bank_of_anthos_enabled": False,
         "applications_microservices_demo_enabled": False,
         "applications_opentelemetry_demo_enabled": False,
+        **_APPLICATION_SETTINGS,
         "environment_tool_management_enabled": True,
         "environment_application_management_enabled": True,
         "environment_agent_management_enabled": True,
@@ -147,6 +154,7 @@ def test_deploy_environment_only_applications(repo: ITBenchRepository) -> None:
     assert invocation.extra_vars == {
         "tools_governance_enabled": False,
         "applications_opentelemetry_demo_enabled": True,
+        **_APPLICATION_SETTINGS,
         "environment_tool_management_enabled": True,
         "environment_application_management_enabled": True,
         "environment_agent_management_enabled": False,
@@ -203,6 +211,7 @@ def test_deploy_environment_only_agents(repo: ITBenchRepository) -> None:
     assert mock_run.call_args.args[0].extra_vars == {
         "tools_governance_enabled": False,
         "applications_opentelemetry_demo_enabled": False,
+        **_APPLICATION_SETTINGS,
         "environment_tool_management_enabled": True,
         "environment_application_management_enabled": True,
         "environment_agent_management_enabled": True,
@@ -245,6 +254,7 @@ def test_deploy_environment_with_scenario(library_root: Path) -> None:
         "tools_governance_enabled": True,
         "tools_observability_enabled": True,
         "applications_opentelemetry_demo_enabled": True,
+        **_OTEL_SETTINGS,
         "environment_tool_management_enabled": True,
         "environment_application_management_enabled": True,
         "environment_agent_management_enabled": True,

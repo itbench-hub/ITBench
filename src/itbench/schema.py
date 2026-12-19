@@ -15,6 +15,7 @@ from itbench.library.waiter import waiter_collection
 from itbench.models.entries.application import ITBenchLibraryApplicationEntry
 from itbench.models.entries.fault import ITBenchLibraryFaultEntry, TargetReference
 from itbench.models.entries.scenario import ITBenchLibraryScenarioEntry
+from itbench.models.entries.targets import ITBenchLibraryTargetsEntry
 from itbench.models.entries.waiter import ITBenchWaiter
 from itbench.models.kubernetes import KUBERNETES_OBJECT_CLASSES
 from itbench.models.records.ground_truth import ITBenchScenarioGroundTruth
@@ -95,6 +96,7 @@ class ITBenchSchemas:
             (ITBenchLibraryFaultEntry, "fault.json"),
             (ITBenchScenarioGroundTruth, "ground_truth.json"),
             (ITBenchLibraryScenarioEntry, "scenario.json"),
+            (ITBenchLibraryTargetsEntry, "targets.json"),
         ]
         for model, name in models:
             path = library / name

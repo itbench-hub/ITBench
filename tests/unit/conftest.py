@@ -18,14 +18,14 @@ class _TerminalInput(io.BytesIO):
 
 @pytest.fixture
 def library_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A temporary repository whose fault and application libraries are those of the source checkout.
+    """A temporary repository whose fault, application and targets libraries are those of the source checkout.
 
     ``ITBENCH_REPOSITORY_PATH`` points at it, so a test can write its own scenarios into
     ``<root>/library/scenarios`` and they still validate against real fault and application ids.
     """
     root = tmp_path / "repository"
     (root / "library").mkdir(parents=True)
-    for name in ("faults", "applications"):
+    for name in ("faults", "applications", "targets"):
         (root / "library" / name).symlink_to(SOURCE_CHECKOUT / "library" / name, target_is_directory=True)
     monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(root))
     return root

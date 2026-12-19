@@ -9,7 +9,9 @@ from rich.markup import escape
 
 from itbench.ansible import AnsibleRunnerInvocationError, runner
 from itbench.cli.options import kubeconfig_option, load_scenario, trial_options, verbose_option
-from itbench.cli.render import console, err_console
+from itbench.cli.render import console, err_console, fail
+from itbench.library.base import ITBenchLibraryError
+from itbench.library.scenario import scenario_library
 from itbench.run import ITBenchTrial
 
 
@@ -48,7 +50,10 @@ def inject_faults(trial: ITBenchTrial, kubeconfig: str, verbose: bool) -> None:
         itbench inject faults -v --scenario 5 --kubeconfig ~/.kube/config
     """
     scenario_id = trial.run.scenario
-    groups = load_scenario(scenario_id).fault_groups
+    try:
+        groups = scenario_library.fault_groups(load_scenario(scenario_id))
+    except ITBenchLibraryError as exc:
+        fail(f"[red]{escape(str(exc))}[/red]")
     if not groups:
         # A scenario without faults is valid, for example a FinOps scenario that only observes.
         console.print(f"[dim]Scenario {scenario_id} does not define any faults, so there is nothing to inject.[/dim]")

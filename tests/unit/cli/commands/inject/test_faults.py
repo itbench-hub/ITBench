@@ -109,6 +109,48 @@ def test_inject_faults_defaults_missing_wait_for(repository: ITBenchRepository) 
     }
 
 
+def test_inject_faults_resolves_the_targets_of_the_scenario(repository: ITBenchRepository) -> None:
+    scenario_dir = repository.library / "scenarios" / "5"
+    scenario_dir.mkdir(parents=True)
+    target = {"application": "opentelemetry-demo", "kubernetes": {"kind": "Deployment", "name": "email"}}
+    scenario = {
+        "environment": {"applications": [{"id": "opentelemetry-demo"}]},
+        "faults": [{"injections": [{"id": _FAULTS[0], "targets": [target]}]}],
+    }
+    (scenario_dir / "scenario.yaml").write_text(yaml.dump(scenario), encoding="utf-8")
+    (scenario_dir / "extra_variables.yaml").write_text(
+        yaml.dump({"applications_opentelemetry_demo_namespace": "custom"}), encoding="utf-8"
+    )
+
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
+        result = CliRunner().invoke(inject_faults, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 0
+    assert mock_run.call_args.args[0].extra_vars["injection_tasks"] == [
+        {
+            "id": _FAULTS[0],
+            "targets": [
+                {"kubernetes": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "email", "namespace": "custom"}}
+            ],
+        }
+    ]
+
+
+def test_inject_faults_reports_a_target_that_cannot_be_resolved(repository: ITBenchRepository) -> None:
+    scenario_dir = repository.library / "scenarios" / "5"
+    scenario_dir.mkdir(parents=True)
+    target = {"application": "opentelemetry-demo", "kubernetes": {"kind": "Deployment", "name": "email"}}
+    scenario = {"environment": {}, "faults": [{"injections": [{"id": _FAULTS[0], "targets": [target]}]}]}
+    (scenario_dir / "scenario.yaml").write_text(yaml.dump(scenario), encoding="utf-8")
+
+    with patch.object(AnsibleRunnerInvocation, "run", autospec=True) as mock_run:
+        result = CliRunner().invoke(inject_faults, ["--scenario", "5", "--kubeconfig", "/kube.conf"])
+
+    assert result.exit_code == 1
+    assert "declared in the scenario" in result.output
+    mock_run.assert_not_called()
+
+
 def test_inject_faults_reports_failed_group(repository: ITBenchRepository) -> None:
     _write_scenario(repository, 5, fault_groups=2)
     error = AnsibleRunnerInvocationError("manage_faults.yaml", 2, repository.root)

@@ -17,12 +17,8 @@ from itbench.models.entries.waiter import ITBenchWaiter
 
 
 def _target_label(target: scenario_entry.FaultTarget) -> str:
-    """Format a Kubernetes injection target as ``Kind name (namespace)``."""
-    obj = target.kubernetes
-    label = f"{obj.kind} {obj.name}"
-    if obj.namespace:
-        label += f" ({obj.namespace})"
-    return label
+    """Format a Kubernetes injection target as ``Kind name (application)``."""
+    return f"{target.kubernetes.kind} {target.kubernetes.name} ({target.application})"
 
 
 def _injection_cell(fault: scenario_entry.Fault) -> str:

@@ -23,6 +23,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from itbench.models.entries.fault import ITBenchLibraryFaultEntry, Signals
+from itbench.models.entries.targets import ITBenchLibraryTargetsEntry
 from itbench.models.kubernetes import KubernetesObject
 from itbench.models.records import ground_truth, injection_record
 
@@ -46,6 +47,10 @@ _INDEXED_DIRECTORY = re.compile(r"^(\d+)-(.+)$")
 _ENTRY_FILE = re.compile(r"^(\d+)-entry\.json$")
 _PLAIN_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _STATUS_PATH = re.compile(r"^\$\.status(?:$|[.\[])")
+
+# Kinds of an application's targets catalog that belong to one component and share its name, such as the Deployment and
+# the Service of the same service. A fault on one of them impacts the others.
+_COMPANION_KINDS = ("Deployment", "StatefulSet", "DaemonSet", "Service", "HorizontalPodAutoscaler")
 
 # Faults whose created object is a dev tool or harmful, so deleting it is the first fix. Decided in the plan, section 3.
 # Not used while only the restore strategy ships: no delete path is generated.
@@ -105,9 +110,15 @@ class ITBenchGroundTruthGenerator:
     The records and the topology are read once, on first use, so build a new generator to read the directory again.
     """
 
-    def __init__(self, trial_directory: Path, faults: Mapping[str, ITBenchLibraryFaultEntry]) -> None:
+    def __init__(
+        self,
+        trial_directory: Path,
+        faults: Mapping[str, ITBenchLibraryFaultEntry],
+        targets: Mapping[str, ITBenchLibraryTargetsEntry] | None = None,
+    ) -> None:
         self._directory = trial_directory
         self._faults = faults
+        self._catalog = targets or {}
 
     @staticmethod
     def parse_timestamp(text: str) -> datetime:
@@ -166,6 +177,10 @@ class ITBenchGroundTruthGenerator:
     @staticmethod
     def _entry_key(entry: injection_record.Entry) -> ObjectKey:
         return entry.object.kind, entry.object.namespace, entry.object.name
+
+    @staticmethod
+    def _reference_key(reference: KubernetesObject) -> ObjectKey:
+        return reference.kind, reference.namespace, reference.name
 
     @staticmethod
     def _redact_secret(obj: dict[str, Any]) -> dict[str, Any]:
@@ -372,6 +387,28 @@ class ITBenchGroundTruthGenerator:
             )
         ]
 
+    def _impacted(self, seeds: set[ObjectKey], excluded: set[ObjectKey]) -> dict[ObjectKey, KubernetesObject]:
+        """The objects that share a component with a seed, found with the targets catalog of the applications.
+
+        The injection record names resolved objects only, so the application is not known. A companion is an object
+        of the same name and another kind that one catalog lists together with the seed, in the namespace of the seed,
+        and that the topology holds. *excluded* are the objects that the records name.
+        """
+        found: dict[ObjectKey, KubernetesObject] = {}
+        for seed in sorted(seeds, key=lambda key: (key[0], key[1] or "", key[2])):
+            kind, namespace, name = seed
+            if namespace is None or kind not in _COMPANION_KINDS:
+                continue
+            catalogs = [entry for entry in self._catalog.values() if entry.has_kubernetes_target(kind, name)]
+            for companion in _COMPANION_KINDS:
+                key = (companion, namespace, name)
+                rows = self.topology.rows.get(key)
+                if key in excluded or key in found or not rows:
+                    continue
+                if any(entry.has_kubernetes_target(companion, name) for entry in catalogs):
+                    found[key] = KubernetesObject.model_validate(self._reference(rows[-1].object, key))
+        return found
+
     @staticmethod
     def _reference(obj: dict[str, Any], key: ObjectKey) -> dict[str, Any]:
         kind, namespace, name = key
@@ -574,6 +611,7 @@ class ITBenchGroundTruthGenerator:
             if step:
                 steps.append(step)
         targets = [target.kubernetes for target in injection.metadata.targets]
+        impacted = self._impacted({*grouped, *(self._reference_key(target) for target in targets)}, named)
 
         waited: dict[ObjectKey, KubernetesObject] = {}
         for waiter in group.waiters:
@@ -589,7 +627,7 @@ class ITBenchGroundTruthGenerator:
         unchanged: list[ground_truth.UnchangedKubernetesObject] = []
         deployed: list[KubernetesObject] = []
         for key, rows in sorted(topology.rows.items(), key=lambda item: (item[0][0], item[0][1] or "", item[0][2])):
-            if key[1] not in namespaces or key in named or key[0] == "Event" or self._is_owned(rows):
+            if key[1] not in namespaces or key in named or key in impacted or key[0] == "Event" or self._is_owned(rows):
                 continue
             before, after = self._latest(rows, start), self._latest(rows, end)
             if before is None:
@@ -613,6 +651,7 @@ class ITBenchGroundTruthGenerator:
             ended=run.ended,
             entities=ground_truth.Entities(
                 faulted=ground_truth.FaultedEntityGroup(kubernetes=faulted),
+                impacted=ground_truth.EntityGroup(kubernetes=list(impacted.values())),
                 deployed=ground_truth.EntityGroup(kubernetes=deployed),
                 unchanged=ground_truth.UnchangedEntityGroup(kubernetes=unchanged),
                 waited=ground_truth.EntityGroup(kubernetes=list(waited.values())),
