@@ -15,6 +15,7 @@ from itbench.models.kubernetes import (
     KubernetesSecret,
     KubernetesService,
     KubernetesWorkload,
+    kind_matches_constraint,
 )
 
 
@@ -141,3 +142,38 @@ def test_kubernetes_object_classes_maps_every_kind_to_its_class() -> None:
 
 def test_kubernetes_object_classes_keys_match_object_kind_values() -> None:
     assert set(KUBERNETES_OBJECT_CLASSES) == {member.value for member in KubernetesObjectKind}
+
+
+@pytest.mark.parametrize(
+    ("kind", "constraint"),
+    [
+        ("Deployment", KubernetesObjectKind.KubernetesWorkload),
+        ("StatefulSet", KubernetesObjectKind.KubernetesWorkload),
+        ("DaemonSet", KubernetesObjectKind.KubernetesWorkload),
+        ("Service", KubernetesObjectKind.KubernetesService),
+        ("Secret", KubernetesObjectKind.KubernetesSecret),
+        ("Gateway", KubernetesObjectKind.KubernetesGateway),
+        ("Namespace", KubernetesObjectKind.KubernetesNamespace),
+        ("HorizontalPodAutoscaler", KubernetesObjectKind.KubernetesHorizontalPodAutoscaler),
+    ],
+)
+def test_a_kind_matches_the_constraint_that_models_it(kind: str, constraint: KubernetesObjectKind) -> None:
+    assert kind_matches_constraint(kind, constraint)
+
+
+@pytest.mark.parametrize(
+    ("kind", "constraint"),
+    [
+        ("Service", KubernetesObjectKind.KubernetesWorkload),
+        ("Deployment", KubernetesObjectKind.KubernetesService),
+        ("Deployment", KubernetesObjectKind.KubernetesSecret),
+        ("Secret", KubernetesObjectKind.KubernetesWorkload),
+        ("CronJob", KubernetesObjectKind.KubernetesWorkload),
+        ("deployment", KubernetesObjectKind.KubernetesWorkload),
+        ("KubernetesWorkload", KubernetesObjectKind.KubernetesWorkload),
+    ],
+)
+def test_a_kind_does_not_match_another_constraint_or_an_unmodelled_kind(
+    kind: str, constraint: KubernetesObjectKind
+) -> None:
+    assert not kind_matches_constraint(kind, constraint)

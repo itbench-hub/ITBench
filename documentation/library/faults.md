@@ -59,9 +59,8 @@ faults:
   - injections:
       - id: <fault-slug>
         targets:
-          - kubernetes:
-              apiVersion: apps/v1
+          - application: <application-slug>
+            kubernetes:
               kind: Deployment
               name: <workload-name>
-              namespace: <namespace>
 ```

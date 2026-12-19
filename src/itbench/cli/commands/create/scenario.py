@@ -20,43 +20,33 @@ from itbench.models.entries.scenario import (
     FaultInjection,
     FaultTarget,
     ITBenchLibraryScenarioEntry,
+    KubernetesTarget,
 )
-from itbench.models.kubernetes import (
-    KubernetesGateway,
-    KubernetesHorizontalPodAutoscaler,
-    KubernetesNamespace,
-    KubernetesSecret,
-    KubernetesService,
-    KubernetesWorkload,
-)
+from itbench.models.kubernetes import KUBERNETES_KIND_CLASSES
 
 _DOMAINS: list[str] = [domain.value for domain in ITBenchDomain]
 
-_KIND_TO_CONSTRUCTOR = {
-    "DaemonSet": lambda name, ns: KubernetesWorkload(kind="DaemonSet", name=name, namespace=ns),
-    "Deployment": lambda name, ns: KubernetesWorkload(kind="Deployment", name=name, namespace=ns),
-    "Gateway": lambda name, ns: KubernetesGateway(name=name, namespace=ns),
-    "HorizontalPodAutoscaler": lambda name, ns: KubernetesHorizontalPodAutoscaler(name=name, namespace=ns),
-    "Namespace": lambda name, _: KubernetesNamespace(name=name),
-    "Secret": lambda name, ns: KubernetesSecret(name=name, namespace=ns),
-    "Service": lambda name, ns: KubernetesService(name=name, namespace=ns),
-    "StatefulSet": lambda name, ns: KubernetesWorkload(kind="StatefulSet", name=name, namespace=ns),
-}
 
+def _ask_target(fault_id: str, applications: list[str]) -> FaultTarget | None:
+    """Prompt for a single target for *fault_id*: the application that owns it, and the kind and name of the resource.
 
-def _ask_target(fault_id: str) -> FaultTarget | None:
-    """Prompt for a single concrete Kubernetes target for *fault_id*."""
+    The API version and the namespace are not asked, they are resolved when the scenario runs.
+    """
     fault = fault_library[fault_id]
     if not fault.targets:
         # Targetless fault — no target prompt needed.
         return None
 
+    application = applications[0]
+    if len(applications) > 1:
+        application = ask(questionary.select("    Target application:", choices=applications))
+
     suggested_kind = fault.targets[0].kubernetes
     kind = ask(
         questionary.select(
             "    Target kind:",
-            choices=list(_KIND_TO_CONSTRUCTOR),
-            default=suggested_kind if suggested_kind in _KIND_TO_CONSTRUCTOR else "Deployment",
+            choices=list(KUBERNETES_KIND_CLASSES),
+            default=suggested_kind if suggested_kind in KUBERNETES_KIND_CLASSES else "Deployment",
         )
     )
 
@@ -64,16 +54,10 @@ def _ask_target(fault_id: str) -> FaultTarget | None:
     if not name:
         name = "<name>"
 
-    namespace: str | None = None
-    if kind != "Namespace":
-        namespace = ask(questionary.text("    Namespace:"))
-        if not namespace:
-            namespace = "<namespace>"
-
-    return FaultTarget(kubernetes=_KIND_TO_CONSTRUCTOR[kind](name, namespace))
+    return FaultTarget(application=application, kubernetes=KubernetesTarget(kind=kind, name=name))
 
 
-def _ask_fault_block() -> Fault | None:
+def _ask_fault_block(applications: list[str]) -> Fault | None:
     """Interactively build one scenario fault (a block of injections)."""
     fault_ids = sorted(fault_library.keys())
     injections: list[FaultInjection] = []
@@ -104,13 +88,13 @@ def _ask_fault_block() -> Fault | None:
 
         targets: list[FaultTarget] = []
         if fault.targets:
-            target = _ask_target(fault_id)
+            target = _ask_target(fault_id, applications)
             if target:
                 targets.append(target)
                 while True:
                     if not ask(questionary.confirm("  Add another target for this injection?", default=False)):
                         break
-                    extra = _ask_target(fault_id)
+                    extra = _ask_target(fault_id, applications)
                     if extra:
                         targets.append(extra)
 
@@ -156,7 +140,7 @@ def create_scenario_command() -> None:
 
     while is_adding_fault_blocks:
         console.print(f"\n[bold]Fault block {len(fault_blocks) + 1}[/bold]")
-        block = _ask_fault_block()
+        block = _ask_fault_block(selected_apps)
         if block:
             fault_blocks.append(block)
         else:

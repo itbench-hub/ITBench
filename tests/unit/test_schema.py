@@ -11,7 +11,7 @@ from itbench.models.entries.fault import ITBenchLibraryFaultEntry, TargetReferen
 from itbench.repository import ITBenchRepository
 from itbench.schema import ITBenchSchemas
 
-_MODEL_FILES = ("application.json", "fault.json", "ground_truth.json", "scenario.json")
+_MODEL_FILES = ("application.json", "fault.json", "ground_truth.json", "scenario.json", "targets.json")
 
 
 def _schemas(tmp_path: Path, faults: dict[str, ITBenchLibraryFaultEntry] | None = None) -> ITBenchSchemas:

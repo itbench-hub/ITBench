@@ -80,6 +80,11 @@ class ITBenchRepository:
         return self.library / "scenarios"
 
     @property
+    def targets(self) -> Path:
+        """Directory containing the targets of the applications."""
+        return self.library / "targets"
+
+    @property
     def schemas(self) -> Path:
         """Directory that generated JSON schemas are written to."""
         return self.root / "schemas" / "json"

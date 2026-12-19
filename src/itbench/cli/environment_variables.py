@@ -10,7 +10,7 @@ import questionary
 from itbench.cli.prompt import ask
 from itbench.cli.render import console
 from itbench.library.application import application_library
-from itbench.library.scenario import ITBenchScenario
+from itbench.library.scenario import ITBenchScenario, ITBenchScenarioLibrary, scenario_library
 from itbench.models.entries.application import ITBenchLibraryApplicationEntry
 from itbench.repository import ITBenchRepository, repository
 
@@ -31,21 +31,40 @@ class ITBenchEnvironmentVariables:
     """
 
     def __init__(
-        self, repository: ITBenchRepository, applications: Mapping[str, ITBenchLibraryApplicationEntry]
+        self,
+        repository: ITBenchRepository,
+        applications: Mapping[str, ITBenchLibraryApplicationEntry],
+        scenarios: ITBenchScenarioLibrary,
     ) -> None:
         self._repository = repository
         self._applications = applications
+        self._scenarios = scenarios
 
-    @staticmethod
-    def _from_scenario(scenario: ITBenchScenario, steps: Sequence[str]) -> dict[str, Any]:
-        """The tool variables of a scenario, and its application and agent variables when those steps are deployed."""
+    def _from_scenario(self, scenario: ITBenchScenario, steps: Sequence[str]) -> dict[str, Any]:
+        """The tool variables of a scenario, and its application and agent variables when those steps are deployed.
+
+        The application variables are the settings of its applications, with the extra variables of the scenario on top.
+        """
         variables = scenario.extra_variables()
         selected = {k: v for k, v in variables.items() if k in _TOOLS_VARS}
         if "applications" in steps:
-            selected.update({k: v for k, v in variables.items() if k.startswith("applications_")})
+            selected.update(
+                {
+                    k: v
+                    for k, v in self._scenarios.application_variables(scenario).items()
+                    if k.startswith("applications_")
+                }
+            )
         if "agents" in steps:
             selected.update({k: v for k, v in variables.items() if k.startswith("agents_")})
         return selected
+
+    def _application_defaults(self) -> dict[str, Any]:
+        """The default variables of the applications: those of the role, with the settings of the library on top."""
+        defaults = self._repository.read_applications_defaults()
+        for application in self._applications.values():
+            defaults.update(application.settings.variables(application.id))
+        return defaults
 
     def _application_choices(self) -> list[tuple[str, str]]:
         """Return (name, ansible_var_slug) for all applications of the library."""
@@ -71,7 +90,7 @@ class ITBenchEnvironmentVariables:
 
     def _applications_from_wizard(self) -> dict[str, Any]:
         """Interactively build the application variables via a selection checkbox followed by per-application forms."""
-        defaults = self._repository.read_applications_defaults()
+        defaults = self._application_defaults()
         if not sys.stdin.isatty():
             return dict(defaults)
 
@@ -139,4 +158,4 @@ class ITBenchEnvironmentVariables:
         }
 
 
-environment_variables = ITBenchEnvironmentVariables(repository, application_library)
+environment_variables = ITBenchEnvironmentVariables(repository, application_library, scenario_library)

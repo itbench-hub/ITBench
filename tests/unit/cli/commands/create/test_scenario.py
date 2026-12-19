@@ -15,7 +15,6 @@ from itbench.cli.commands.create.scenario import (
 )
 from itbench.library.application import application_library
 from itbench.library.fault import fault_library
-from itbench.models.kubernetes import KubernetesWorkload
 
 
 def test_ask_target_returns_fault_target() -> None:
@@ -23,7 +22,7 @@ def test_ask_target_returns_fault_target() -> None:
     fault = fault_library[first_fault_id]
 
     if not fault.targets:
-        target = _ask_target(first_fault_id)
+        target = _ask_target(first_fault_id, ["opentelemetry-demo"])
         assert target is None
     else:
         with (
@@ -31,15 +30,28 @@ def test_ask_target_returns_fault_target() -> None:
             patch("questionary.text") as mock_text,
         ):
             mock_select.return_value.ask.return_value = "Deployment"
-            mock_text.side_effect = [
-                MagicMock(ask=MagicMock(return_value="target-service")),
-                MagicMock(ask=MagicMock(return_value="default")),
-            ]
-            target = _ask_target(first_fault_id)
+            mock_text.side_effect = [MagicMock(ask=MagicMock(return_value="target-service"))]
+            target = _ask_target(first_fault_id, ["opentelemetry-demo"])
             assert target is not None
-            assert isinstance(target.kubernetes, KubernetesWorkload)
+            assert target.application == "opentelemetry-demo"
+            assert target.kubernetes.kind == "Deployment"
             assert target.kubernetes.name == "target-service"
-            assert target.kubernetes.namespace == "default"
+
+
+def test_ask_target_asks_for_the_application_when_there_are_several() -> None:
+    fault_id = next(fid for fid, f in fault_library.items() if f.targets)
+
+    with patch("questionary.select") as mock_select, patch("questionary.text") as mock_text:
+        mock_select.side_effect = [
+            MagicMock(ask=MagicMock(return_value="bank-of-anthos")),  # target application
+            MagicMock(ask=MagicMock(return_value="Deployment")),  # target kind
+        ]
+        mock_text.side_effect = [MagicMock(ask=MagicMock(return_value="frontend"))]
+
+        target = _ask_target(fault_id, ["opentelemetry-demo", "bank-of-anthos"])
+
+    assert target is not None
+    assert target.application == "bank-of-anthos"
 
 
 def test_create_scenario_command_abort_no_apps(terminal_input: io.BytesIO) -> None:
@@ -77,7 +89,6 @@ def test_create_scenario_command_success(library_root: Path, terminal_input: io.
         ]
         mock_text.side_effect = [
             MagicMock(ask=MagicMock(return_value="app-deployment")),  # target name
-            MagicMock(ask=MagicMock(return_value="default")),  # target namespace
             MagicMock(ask=MagicMock(return_value="replicas")),  # extra var key
             MagicMock(ask=MagicMock(return_value="3")),  # extra var value
         ]
@@ -101,6 +112,9 @@ def test_create_scenario_command_success(library_root: Path, terminal_input: io.
         assert data["environment"]["applications"][0]["id"] == first_app_id
         assert "sre" in data["environment"]["domains"]
         assert len(data["faults"]) == 1
+        assert data["faults"][0]["injections"][0]["targets"] == [
+            {"application": first_app_id, "kubernetes": {"kind": "Deployment", "name": "app-deployment"}}
+        ]
 
         extra_vars_file = scenarios_dir / "1" / "extra_variables.yaml"
         assert extra_vars_file.exists()

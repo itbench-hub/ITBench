@@ -2,18 +2,37 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from itbench.models.entries.application import ITBenchServiceMeshProvider
 from itbench.models.entries.domain import ITBenchDomain
 from itbench.models.entries.waiter import ITBenchWaiters
-from itbench.models.kubernetes import KubernetesObjects
 
 
-class FaultTarget(BaseModel):
-    """A concrete Kubernetes object target for a scenario fault injection."""
+class KubernetesTarget(BaseModel):
+    """A logical Kubernetes resource reference, relative to the application that owns it."""
 
     model_config = ConfigDict(extra="forbid")
 
-    kubernetes: KubernetesObjects = Field(
-        description="The Kubernetes object to target for this injection.",
+    kind: str = Field(
+        description="Kind of the Kubernetes resource (e.g. Deployment, Service, Secret).",
+    )
+    name: str = Field(
+        description="Name of the Kubernetes resource.",
+    )
+
+
+class FaultTarget(BaseModel):
+    """An application-relative target for a scenario fault injection.
+
+    The API version and the namespace are not part of the scenario. They are resolved when the scenario runs.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    application: str = Field(
+        description="Slug of the application that owns the targeted resource.",
+    )
+    kubernetes: KubernetesTarget = Field(
+        description="The Kubernetes resource to target for this injection.",
     )
 
 
@@ -68,6 +87,47 @@ class Fault(BaseModel):
     )
 
 
+class ApplicationKubernetesSettingsOverride(BaseModel):
+    """Kubernetes settings that a scenario overrides."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    namespace: str | None = Field(
+        default=None,
+        description="Namespace the application is deployed into, instead of the default of the application.",
+    )
+
+
+class ApplicationServiceMeshSettingsOverride(BaseModel):
+    """Service mesh settings that a scenario overrides."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = Field(
+        default=None,
+        description="Whether the application is deployed into the service mesh, instead of the default.",
+    )
+    provider: ITBenchServiceMeshProvider | None = Field(
+        default=None,
+        description="Service mesh provider, instead of the default of the application.",
+    )
+
+
+class ApplicationSettingsOverride(BaseModel):
+    """The settings of an application that a scenario overrides. What it leaves out keeps the application default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kubernetes: ApplicationKubernetesSettingsOverride | None = Field(
+        default=None,
+        description="Kubernetes settings to override.",
+    )
+    service_mesh: ApplicationServiceMeshSettingsOverride | None = Field(
+        default=None,
+        description="Service mesh settings to override.",
+    )
+
+
 class Application(BaseModel):
     """An application enablement entry in a scenario."""
 
@@ -79,6 +139,10 @@ class Application(BaseModel):
     )
     id: str = Field(
         description="Application slug identifier.",
+    )
+    settings: ApplicationSettingsOverride | None = Field(
+        default=None,
+        description="Settings that override the defaults of the application for this scenario.",
     )
 
 

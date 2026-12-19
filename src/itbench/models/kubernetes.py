@@ -168,3 +168,18 @@ KubernetesObjects = Annotated[
 KUBERNETES_OBJECT_CLASSES: dict[str, type[KubernetesObject]] = {
     cls.__name__: cls for cls in get_args(get_args(KubernetesObjects)[0])
 }
+
+
+# The class that models each resource kind, e.g. Deployment, DaemonSet and StatefulSet are all a KubernetesWorkload.
+KUBERNETES_KIND_CLASSES: dict[str, type[KubernetesObject]] = {
+    kind: cls for cls in KUBERNETES_OBJECT_CLASSES.values() for kind in get_args(cls.model_fields["kind"].annotation)
+}
+
+
+def kind_matches_constraint(kind: str, constraint: KubernetesObjectKind) -> bool:
+    """Whether the resource *kind* (e.g. ``Deployment``) is accepted by *constraint* (e.g. ``KubernetesWorkload``).
+
+    A kind that ITBench does not model matches no constraint.
+    """
+    object_class = KUBERNETES_KIND_CLASSES.get(kind)
+    return object_class is not None and object_class.__name__ == constraint.value

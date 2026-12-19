@@ -35,6 +35,7 @@ def test_generate_schemas_creates_model_schemas(schemas_dir: Path) -> None:
     assert (lib_dir / "fault.json").exists()
     assert (lib_dir / "ground_truth.json").exists()
     assert (lib_dir / "scenario.json").exists()
+    assert (lib_dir / "targets.json").exists()
 
 
 def test_generate_schemas_creates_waiter_schemas(schemas_dir: Path) -> None:
@@ -60,7 +61,7 @@ def test_generate_schemas_creates_fault_schemas(schemas_dir: Path) -> None:
 def test_generate_schemas_model_schema_is_valid_json(schemas_dir: Path) -> None:
     CliRunner().invoke(generate_schemas_command, [])
 
-    for name in ("application.json", "fault.json", "ground_truth.json", "scenario.json"):
+    for name in ("application.json", "fault.json", "ground_truth.json", "scenario.json", "targets.json"):
         content = (schemas_dir / "library" / name).read_text(encoding="utf-8")
         parsed = json.loads(content)
         assert isinstance(parsed, dict)

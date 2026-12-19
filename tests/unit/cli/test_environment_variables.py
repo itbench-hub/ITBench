@@ -9,11 +9,18 @@ import yaml
 
 from itbench.cli.environment_variables import ITBenchEnvironmentVariables
 from itbench.library.application import application_library
-from itbench.library.scenario import ITBenchScenario
+from itbench.library.fault import fault_library
+from itbench.library.scenario import ITBenchScenario, ITBenchScenarioLibrary
+from itbench.library.targets import targets_library
 from itbench.models.entries.scenario import ITBenchLibraryScenarioEntry
 from itbench.repository import ITBenchRepository
 
 _STDIN = "itbench.cli.environment_variables.sys.stdin"
+
+# The settings of every application of the library, named as the variables of the ``applications`` role.
+_APPLICATION_SETTINGS_OF_THE_LIBRARY = {
+    key: value for app_id, app in application_library.items() for key, value in app.settings.variables(app_id).items()
+}
 
 
 @pytest.fixture
@@ -24,7 +31,9 @@ def repo(library_root: Path) -> ITBenchRepository:
 
 @pytest.fixture
 def variables(repo: ITBenchRepository) -> ITBenchEnvironmentVariables:
-    return ITBenchEnvironmentVariables(repo, application_library)
+    return ITBenchEnvironmentVariables(
+        repo, application_library, ITBenchScenarioLibrary(repo, fault_library, application_library, targets_library)
+    )
 
 
 def _write_defaults(
@@ -235,8 +244,10 @@ def test_applications_wizard_non_tty(variables: ITBenchEnvironmentVariables, rep
         result = variables._applications_from_wizard()
 
     mock_checkbox.assert_not_called()
-    assert result == defaults
+    assert result == {**defaults, **_APPLICATION_SETTINGS_OF_THE_LIBRARY}
 
+
+_APPLICATION_SETTINGS = application_library["opentelemetry-demo"].settings.variables("opentelemetry-demo")
 
 _SCENARIO_VARIABLES = {
     "tools_governance_enabled": True,
@@ -255,6 +266,7 @@ _SCENARIO_VARIABLES = {
             ("tools", "applications"),
             {
                 "tools_governance_enabled": True,
+                **_APPLICATION_SETTINGS,
                 "applications_opentelemetry_demo_enabled": True,
                 **_management(True, True, False, False),
             },
@@ -264,6 +276,7 @@ _SCENARIO_VARIABLES = {
             ("tools", "applications", "agents"),
             {
                 "tools_governance_enabled": True,
+                **_APPLICATION_SETTINGS,
                 "applications_opentelemetry_demo_enabled": True,
                 "agents_diagnosis_enabled": True,
                 **_management(True, True, True, False),
@@ -273,6 +286,7 @@ _SCENARIO_VARIABLES = {
             ("tools", "applications", "agents", "recorders"),
             {
                 "tools_governance_enabled": True,
+                **_APPLICATION_SETTINGS,
                 "applications_opentelemetry_demo_enabled": True,
                 "agents_diagnosis_enabled": True,
                 **_management(True, True, True, True),
@@ -291,7 +305,18 @@ def test_build_from_scenario_filters_its_variables_by_step(
 def test_build_from_scenario_without_extra_variables(variables: ITBenchEnvironmentVariables, tmp_path: Path) -> None:
     result = variables.build(("tools", "applications"), _scenario(tmp_path, None))
 
-    assert result == _management(True, True, False, False)
+    assert result == {**_APPLICATION_SETTINGS, **_management(True, True, False, False)}
+
+
+def test_build_from_scenario_lets_its_extra_variables_override_the_application_settings(
+    variables: ITBenchEnvironmentVariables, tmp_path: Path
+) -> None:
+    scenario = _scenario(tmp_path, {"applications_opentelemetry_demo_namespace": "custom"})
+
+    result = variables.build(("tools", "applications"), scenario)
+
+    assert result["applications_opentelemetry_demo_namespace"] == "custom"
+    assert result["applications_opentelemetry_demo_service_mesh_enabled"] is False
 
 
 def test_build_from_scenario_does_not_read_the_role_defaults(
@@ -304,13 +329,16 @@ def test_build_from_scenario_does_not_read_the_role_defaults(
     assert result == _management(True, False, False, False)
 
 
-def test_build_without_scenario_uses_the_role_defaults(
+def test_build_without_scenario_uses_the_role_defaults_under_the_application_settings(
     variables: ITBenchEnvironmentVariables, repo: ITBenchRepository
 ) -> None:
     _write_defaults(
         repo,
         tools={"tools_governance_enabled": False},
-        applications={"applications_opentelemetry_demo_enabled": True},
+        applications={
+            "applications_opentelemetry_demo_enabled": True,
+            "applications_opentelemetry_demo_namespace": "from-the-role",
+        },
     )
 
     with patch(_STDIN) as mock_stdin:
@@ -318,11 +346,17 @@ def test_build_without_scenario_uses_the_role_defaults(
 
         result = variables.build(("tools", "applications", "agents", "recorders"))
 
-    assert result == {
-        "tools_governance_enabled": False,
-        "applications_opentelemetry_demo_enabled": True,
-        **_management(True, True, True, True),
-    }
+    assert result["tools_governance_enabled"] is False
+    assert result["applications_opentelemetry_demo_enabled"] is True
+    assert (
+        result["applications_opentelemetry_demo_namespace"]
+        == _APPLICATION_SETTINGS["applications_opentelemetry_demo_namespace"]
+    )
+    assert (
+        result["applications_bank_of_anthos_namespace"]
+        == application_library["bank-of-anthos"].settings.kubernetes.namespace
+    )
+    assert result["environment_agent_management_enabled"] is True
 
 
 @pytest.mark.parametrize("steps", [("tools",), ("tools", "recorders")])

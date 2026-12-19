@@ -12,7 +12,9 @@ from pydantic import ValidationError
 from itbench.library.application import ITBenchApplicationLibrary, application_library
 from itbench.library.base import ITBenchLibraryError
 from itbench.library.fault import ITBenchFaultLibrary, fault_library
-from itbench.models.entries.scenario import ITBenchLibraryScenarioEntry
+from itbench.library.targets import ITBenchTargetsLibrary, targets_library
+from itbench.models.entries.scenario import FaultTarget, ITBenchLibraryScenarioEntry
+from itbench.models.kubernetes import KUBERNETES_KIND_CLASSES, kind_matches_constraint
 from itbench.repository import ITBenchRepository, repository
 
 
@@ -62,23 +64,6 @@ class ITBenchScenario:
             for waiter in (*fault.wait_for.pre_injection, *fault.wait_for.post_injection)
         ]
 
-    @property
-    def fault_groups(self) -> list[dict[str, Any]]:
-        """The fault groups as the extra variables of ``manage_faults.yaml``, one mapping for each group.
-
-        Only what ``scenario.yaml`` sets is passed on, so Ansible sees the same data as the file holds.
-        """
-        groups = self.entry.model_dump(mode="json", by_alias=True, exclude_unset=True)["faults"]
-        return [
-            {
-                "injection_group": index,
-                "injection_tasks": group["injections"],
-                "pre_injection_tasks": (group.get("waitFor") or {}).get("preInjection", []),
-                "post_injection_tasks": (group.get("waitFor") or {}).get("postInjection", []),
-            }
-            for index, group in enumerate(groups)
-        ]
-
     def extra_variables(self) -> dict[str, Any]:
         """The variables of ``extra_variables.yaml``, or none when the scenario has no such file."""
         if not self.extra_variables_file.is_file():
@@ -99,16 +84,22 @@ class ITBenchScenarioLibrary:
     """The scenarios in ``library/scenarios``, one numbered directory for each.
 
     The directory is resolved on every access and nothing is cached, so a scenario is read from disk each time it is
-    asked for. A scenario loads only if its ``scenario.yaml`` validates and every fault and application it names is in
-    the fault and application libraries.
+    asked for. A scenario loads only if its ``scenario.yaml`` validates, every fault and application it names is in
+    the fault and application libraries, and every target is statically valid: its application is enabled in the
+    scenario, the application has such a resource in its targets, and the fault accepts the kind of the resource.
     """
 
     def __init__(
-        self, repository: ITBenchRepository, faults: ITBenchFaultLibrary, applications: ITBenchApplicationLibrary
+        self,
+        repository: ITBenchRepository,
+        faults: ITBenchFaultLibrary,
+        applications: ITBenchApplicationLibrary,
+        targets: ITBenchTargetsLibrary,
     ) -> None:
         self._repository = repository
         self._faults = faults
         self._applications = applications
+        self._targets = targets
 
     @property
     def directory(self) -> Path:
@@ -145,16 +136,46 @@ class ITBenchScenarioLibrary:
             raise ITBenchLibraryError(f"Invalid scenario {scenario_id}:\n{exc}") from exc
 
         scenario = ITBenchScenario(scenario_id, directory, entry)
-        problems = [
+        errors = [
             *(f"Unknown fault '{fault_id}'" for fault_id in sorted(set(scenario.fault_ids) - set(self._faults))),
             *(
                 f"Unknown application '{application_id}'"
                 for application_id in sorted(set(scenario.application_ids) - set(self._applications))
             ),
         ]
-        if problems:
-            raise ITBenchLibraryError(f"Invalid scenario {scenario_id}:\n" + "\n".join(f"  {p}" for p in problems))
+        if not errors:
+            errors = self._target_errors(scenario)
+        if errors:
+            raise ITBenchLibraryError(f"Invalid scenario {scenario_id}:\n" + "\n".join(f"  {e}" for e in errors))
         return scenario
+
+    def _target_errors(self, scenario: ITBenchScenario) -> list[str]:
+        """What is wrong with the targets of *scenario*, found without a cluster. It is empty when all are valid.
+
+        Every target of every injection is checked, and every problem is reported, so a scenario is fixed in one pass.
+        """
+        enabled = {application.id: application.enabled for application in scenario.entry.environment.applications}
+        errors: list[str] = []
+        for fault in scenario.entry.faults:
+            for injection in fault.injections:
+                constraints = self._faults[injection.id].targets
+                for target in injection.targets:
+                    kind, name = target.kubernetes.kind, target.kubernetes.name
+                    label = f"Target {target.application}/{kind}/{name} of fault '{injection.id}'"
+                    if target.application not in enabled:
+                        errors.append(f"{label}: application '{target.application}' is not declared in the scenario")
+                    elif not enabled[target.application]:
+                        errors.append(f"{label}: application '{target.application}' is not enabled in the scenario")
+                    elif target.application not in self._targets:
+                        errors.append(f"{label}: application '{target.application}' has no targets")
+                    elif not self._targets[target.application].has_kubernetes_target(kind, name):
+                        errors.append(f"{label}: application '{target.application}' has no {kind} named '{name}'")
+                    if not any(kind_matches_constraint(kind, constraint.kubernetes) for constraint in constraints):
+                        accepted = ", ".join(sorted(constraint.kubernetes.value for constraint in constraints))
+                        errors.append(
+                            f"{label}: the fault does not accept kind '{kind}' (accepts: {accepted or 'none'})"
+                        )
+        return errors
 
     def scenarios(self, on_error: Callable[[int, ITBenchLibraryError], None] | None = None) -> list[ITBenchScenario]:
         """Every scenario that loads, in numeric order.
@@ -191,6 +212,69 @@ class ITBenchScenarioLibrary:
         )
         return scenario
 
+    def application_variables(self, scenario: ITBenchScenario) -> dict[str, Any]:
+        """The ``applications_*`` variables that Ansible and the target resolution see for *scenario*.
+
+        Each enabled application contributes its settings: the defaults of the application library with the settings
+        of ``scenario.yaml`` on top, named as the variables of the ``applications`` role. The extra variables of the
+        scenario always win over both, and they are passed on as they are.
+        """
+        variables: dict[str, Any] = {}
+        for application in scenario.entry.environment.applications:
+            if not application.enabled:
+                continue
+            settings = self._applications[application.id].settings
+            if application.settings is not None:
+                settings = settings.with_overrides(application.settings)
+            variables.update(settings.variables(application.id))
+        return {**variables, **scenario.extra_variables()}
+
+    def resolve_target(self, scenario: ITBenchScenario, target: FaultTarget) -> dict[str, Any]:
+        """The Kubernetes object that *target* designates, as ``apiVersion``, ``kind``, ``name`` and ``namespace``.
+
+        The ``apiVersion`` follows from the kind and the namespace from :meth:`application_variables`. The namespace of
+        a cluster-scoped kind is left out. Raises :class:`ITBenchLibraryError` when the kind is not supported or the
+        application of the target is not enabled in *scenario*.
+        """
+        kind = target.kubernetes.kind
+        object_class = KUBERNETES_KIND_CLASSES.get(kind)
+        if object_class is None:
+            raise ITBenchLibraryError(f"Unsupported Kubernetes kind '{kind}' in a target of scenario {scenario.id}")
+        if object_class.model_fields["namespace"].annotation is type(None):
+            resolved = object_class(name=target.kubernetes.name)
+        else:
+            key = f"applications_{target.application.replace('-', '_')}_namespace"
+            namespace = self.application_variables(scenario).get(key)
+            if not isinstance(namespace, str):
+                raise ITBenchLibraryError(
+                    f"Application '{target.application}' of a target of scenario {scenario.id} is not enabled"
+                )
+            resolved = object_class(kind=kind, name=target.kubernetes.name, namespace=namespace)
+        return resolved.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    def fault_groups(self, scenario: ITBenchScenario) -> list[dict[str, Any]]:
+        """The fault groups of *scenario* as the extra variables of ``manage_faults.yaml``, one mapping for each group.
+
+        Only what ``scenario.yaml`` sets is passed on, except for the targets: each one is resolved to the
+        ``apiVersion``, ``kind``, ``name`` and ``namespace`` of the Kubernetes object it designates.
+        """
+        groups = scenario.entry.model_dump(mode="json", by_alias=True, exclude_unset=True)["faults"]
+        for fault, group in zip(scenario.entry.faults, groups, strict=True):
+            for injection, task in zip(fault.injections, group["injections"], strict=True):
+                if "targets" in task:
+                    task["targets"] = [
+                        {"kubernetes": self.resolve_target(scenario, target)} for target in injection.targets
+                    ]
+        return [
+            {
+                "injection_group": index,
+                "injection_tasks": group["injections"],
+                "pre_injection_tasks": (group.get("waitFor") or {}).get("preInjection", []),
+                "post_injection_tasks": (group.get("waitFor") or {}).get("postInjection", []),
+            }
+            for index, group in enumerate(groups)
+        ]
+
     def add_extra_variables(self, scenario: ITBenchScenario, variables: dict[str, Any]) -> Path:
         """Write *variables* as the ``extra_variables.yaml`` of *scenario* and return the path."""
         scenario.directory.mkdir(parents=True, exist_ok=True)
@@ -200,4 +284,4 @@ class ITBenchScenarioLibrary:
         return scenario.extra_variables_file
 
 
-scenario_library = ITBenchScenarioLibrary(repository, fault_library, application_library)
+scenario_library = ITBenchScenarioLibrary(repository, fault_library, application_library, targets_library)

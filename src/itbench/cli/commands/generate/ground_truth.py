@@ -10,6 +10,7 @@ from itbench.cli.options import trial_options
 from itbench.cli.render import console, fail, write_structured
 from itbench.ground_truth import ITBenchGroundTruthGenerator, ITBenchGroundTruthGeneratorError
 from itbench.library.fault import fault_library
+from itbench.library.targets import targets_library
 from itbench.run import ITBenchTrial
 from itbench.workspace import workspace
 
@@ -44,7 +45,7 @@ def generate_ground_truth_command(trial: ITBenchTrial, output_path: Path | None,
     if not trial_workspace.directory.is_dir():
         fail(f"[red]Trial directory {escape(str(trial_workspace.directory))} does not exist.[/red]")
     try:
-        ground_truth = ITBenchGroundTruthGenerator(trial_workspace.directory, fault_library).scenario()
+        ground_truth = ITBenchGroundTruthGenerator(trial_workspace.directory, fault_library, targets_library).scenario()
     except ITBenchGroundTruthGeneratorError as exc:
         fail(f"[red]{escape(str(exc))}[/red]")
 

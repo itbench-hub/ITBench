@@ -1,9 +1,72 @@
 """Application Pydantic models for ITBench."""
 
-from pydantic import ConfigDict, Field
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from itbench.models.entries.entry import ITBenchLibraryNamedEntry
 from itbench.models.entries.platform import ITBenchPlatform
+
+
+class ITBenchServiceMeshProvider(StrEnum):
+    """Supported service mesh providers."""
+
+    Istio = "istio"
+
+
+class ApplicationKubernetesSettings(BaseModel):
+    """Kubernetes settings of an application."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    namespace: str = Field(
+        description="Namespace the application is deployed into.",
+    )
+
+
+class ApplicationServiceMeshSettings(BaseModel):
+    """Service mesh settings of an application."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        default=False,
+        description="Whether the application is deployed into the service mesh.",
+    )
+    provider: ITBenchServiceMeshProvider = Field(
+        default=ITBenchServiceMeshProvider.Istio,
+        description="Service mesh provider of the application.",
+    )
+
+
+class ApplicationSettings(BaseModel):
+    """The settings of an application. A scenario overrides them one by one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kubernetes: ApplicationKubernetesSettings = Field(
+        description="Kubernetes settings.",
+    )
+    service_mesh: ApplicationServiceMeshSettings = Field(
+        default_factory=ApplicationServiceMeshSettings,
+        description="Service mesh settings.",
+    )
+
+    def variables(self, application_id: str) -> dict[str, Any]:
+        """The settings as the variables of the ``applications`` role, e.g. ``applications_bank_of_anthos_namespace``."""
+        prefix = f"applications_{application_id.replace('-', '_')}"
+        return {
+            f"{prefix}_namespace": self.kubernetes.namespace,
+            f"{prefix}_service_mesh_enabled": self.service_mesh.enabled,
+        }
+
+    def with_overrides(self, overrides: BaseModel) -> ApplicationSettings:
+        """A copy with the settings that *overrides* sets. What it leaves unset, or ``None``, keeps its value."""
+        data = self.model_dump()
+        for section, values in overrides.model_dump(exclude_none=True).items():
+            data[section].update(values)
+        return type(self).model_validate(data)
 
 
 class ITBenchLibraryApplicationEntry(ITBenchLibraryNamedEntry):
@@ -37,4 +100,7 @@ class ITBenchLibraryApplicationEntry(ITBenchLibraryNamedEntry):
         default=None,
         description="Related documentation or resource URLs.",
         json_schema_extra={"uniqueItems": True},
+    )
+    settings: ApplicationSettings = Field(
+        description="Default settings of the application, which a scenario can override.",
     )
