@@ -80,6 +80,14 @@ def microservices_demo(tmp_path_factory: pytest.TempPathFactory) -> list[dict]:
     return _kustomize_build(root / "overlay")
 
 
+@pytest.fixture(scope="module")
+def pod_info(tmp_path_factory: pytest.TempPathFactory) -> list[dict]:
+    root = tmp_path_factory.mktemp("pod-info")
+    _checkout("github_tag_pod_info", root / "upstream")
+    shutil.copytree(KUSTOMIZE_DIRECTORY / "pod_info" / "overlay", root / "overlay")
+    return _kustomize_build(root / "overlay")
+
+
 def test_bank_of_anthos_credentials_are_secrets_not_config_maps(bank_of_anthos: list[dict]) -> None:
     assert not CREDENTIAL_NAMES & _names(bank_of_anthos, "ConfigMap")
     assert _names(bank_of_anthos, "Secret") >= CREDENTIAL_NAMES
@@ -172,3 +180,19 @@ def test_bank_of_anthos_accounts_db_uri_is_built_from_the_secret_credentials(ban
         assert names.index("POSTGRES_PASSWORD") < names.index("ACCOUNTS_DB_URI"), workload["metadata"]["name"]
         uri = next(variable for variable in container["env"] if variable["name"] == "ACCOUNTS_DB_URI")
         assert uri["value"] == "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@accounts-db:5432/accounts-db"
+
+
+def test_pod_info_workloads_tolerate_sandbox_nodes(pod_info: list[dict]) -> None:
+    workloads = _workloads(pod_info)
+    assert len(workloads) == 10
+    wrong = [
+        workload["metadata"]["name"]
+        for workload in workloads
+        if SANDBOX_TOLERATION not in workload["spec"]["template"]["spec"].get("tolerations", [])
+    ]
+    assert wrong == []
+
+
+def test_pod_info_has_horizontal_pod_autoscalers(pod_info: list[dict]) -> None:
+    hpas = _names(pod_info, "HorizontalPodAutoscaler")
+    assert hpas == {"climate", "forecast", "nowcast", "radar", "satellite", "station", "weather"}

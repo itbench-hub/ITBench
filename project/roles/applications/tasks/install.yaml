@@ -23,6 +23,8 @@
       name: "{{ applications_microservices_demo_namespace }}"
     - enabled: "{{ applications_opentelemetry_demo_enabled }}"
       name: "{{ applications_opentelemetry_demo_namespace }}"
+    - enabled: "{{ applications_pod_info_enabled }}"
+      name: "{{ applications_pod_info_namespace }}"
   loop_control:
     label: namespace/{{ itbench_namespace.name }}
     loop_var: itbench_namespace
@@ -46,6 +48,8 @@
       name: "{{ applications_microservices_demo_namespace }}"
     - enabled: "{{ applications_opentelemetry_demo_enabled and applications_opentelemetry_demo_service_mesh_enabled }}"
       name: "{{ applications_opentelemetry_demo_namespace }}"
+    - enabled: "{{ applications_pod_info_enabled and applications_pod_info_service_mesh_enabled }}"
+      name: "{{ applications_pod_info_namespace }}"
   loop_control:
     label: namespace/{{ itbench_namespace.name }}
     loop_var: itbench_namespace
@@ -69,3 +73,9 @@
     file: install_opentelemetry_demo.yaml
   when:
     - applications_opentelemetry_demo_enabled
+
+- name: Import PodInfo installation tasks
+  ansible.builtin.import_tasks:
+    file: install_pod_info.yaml
+  when:
+    - applications_pod_info_enabled

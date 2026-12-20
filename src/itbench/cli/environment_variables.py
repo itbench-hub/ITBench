@@ -109,10 +109,6 @@ class ITBenchEnvironmentVariables:
             console.print("\n[dim]Configure OpenTelemetry Demo:[/dim]")
             otel_answers = ask(
                 questionary.form(
-                    autoscaling=questionary.confirm(
-                        "  Enable Kubernetes autoscaling for OpenTelemetry Demo?",
-                        default=defaults.get("applications_opentelemetry_demo_kubernetes_autoscaling_enabled", False),
-                    ),
                     browser=questionary.confirm(
                         "  Enable browser traffic in load generator?",
                         default=defaults.get("applications_opentelemetry_demo_load_generator_browser_enabled", False),
@@ -126,9 +122,6 @@ class ITBenchEnvironmentVariables:
                         default=str(defaults.get("applications_opentelemetry_demo_load_generator_spawn_rate", 5)),
                     ),
                 )
-            )
-            extra_vars["applications_opentelemetry_demo_kubernetes_autoscaling_enabled"] = bool(
-                otel_answers.get("autoscaling")
             )
             extra_vars["applications_opentelemetry_demo_load_generator_browser_enabled"] = bool(
                 otel_answers.get("browser")

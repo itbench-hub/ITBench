@@ -18,6 +18,7 @@ Use the release tag to run archived content. Use the links to read it. Each link
 - [Kubernetes API Server Request Surge Fault and Scenarios](#kubernetes-api-server-request-surge-fault-and-scenarios)
 - [Modified Kubernetes Workload Container Environment Variable Fault and Scenarios](#modified-kubernetes-workload-container-environment-variable-fault-and-scenarios)
 - [OpenTelemetry Demo Flagd Fault and Scenarios](#opentelemetry-demo-flagd-fault-and-scenarios)
+- [OpenTelemetry Demo Horizontal Pod Autoscaler Scenarios](#opentelemetry-demo-horizontal-pod-autoscaler-scenarios)
 
 ## Book Info Scenarios
 
@@ -112,3 +113,19 @@ Use the release tag to run archived content. Use the links to read it. Each link
 - [`inject_opentelemetry_demo_feature_flag.yaml`](https://github.com/itbench-hub/ITBench/blob/50506e936bf628b2fe0a6bd542eeb8c2e677143f/scenarios/sre/project/roles/faults/tasks/inject_opentelemetry_demo_feature_flag.yaml)
 
 **Related Scenarios:** [1](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_1), [2](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_2), [3](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_3), [4](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_4), [5](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_5), [6](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_6), [7](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_7), [8](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_8), [10](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_10), [11](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_11), [12](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_12), [13](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_13), [14](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_14), [15](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_15), [52](https://github.com/itbench-hub/ITBench/tree/b254e32152f91bb33a0a2fa315c74619b494d32c/scenarios/sre/project/roles/scenarios/files/scenario_52)
+
+
+## OpenTelemetry Demo Horizontal Pod Autoscaler Scenarios
+
+**Last Supported Release:** [`v1.4.1`](https://github.com/itbench-hub/ITBench/releases/tag/v1.4.1)
+
+**Reason:** OpenTelemetry Demo Horizontal Pod Autoscaler (HPA) scenarios were deprecated because they were configured by the ITBench maintainers for older versions of the application. As it continues to evolve, this configuration would require additional maintainence. Instead, the Pod Info application was onboarded to take the place of these faults.
+
+**Related Scenarios:** [37](https://github.com/itbench-hub/ITBench/tree/f4ffc1508c4b4bba3f2991d648ba8a7261ac93ec/library/scenarios/37), [38](https://github.com/itbench-hub/ITBench/tree/f4ffc1508c4b4bba3f2991d648ba8a7261ac93ec/library/scenarios/38)
+
+**Ported to ITBench v2:**
+
+| Archived scenario | Goal | Successor | What carries over |
+| --- | --- | --- | --- |
+| 37 | FinOps baseline without faults. | [70](../../library/scenarios/70/scenario.yaml) | N/A |
+| 38 | Detect and remediate misconfigured HorizontalPodAutoscaler. | [71](../../library/scenarios/71/scenario.yaml) | N/A |

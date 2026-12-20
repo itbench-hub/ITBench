@@ -168,7 +168,6 @@ def test_applications_wizard_checkbox_and_subforms(
             "applications_bank_of_anthos_enabled": False,
             "applications_microservices_demo_enabled": False,
             "applications_opentelemetry_demo_enabled": False,
-            "applications_opentelemetry_demo_kubernetes_autoscaling_enabled": False,
             "applications_opentelemetry_demo_load_generator_browser_enabled": False,
             "applications_opentelemetry_demo_load_generator_users": 50,
             "applications_opentelemetry_demo_load_generator_spawn_rate": 5,
@@ -185,7 +184,6 @@ def test_applications_wizard_checkbox_and_subforms(
         mock_stdin.isatty.return_value = True
         mock_checkbox.return_value.ask.return_value = ["opentelemetry_demo"]
         mock_form.return_value.ask.return_value = {
-            "autoscaling": True,
             "browser": False,
             "users": "20",
             "spawn_rate": "4",
@@ -196,7 +194,6 @@ def test_applications_wizard_checkbox_and_subforms(
     assert result["applications_bank_of_anthos_enabled"] is False
     assert result["applications_microservices_demo_enabled"] is False
     assert result["applications_opentelemetry_demo_enabled"] is True
-    assert result["applications_opentelemetry_demo_kubernetes_autoscaling_enabled"] is True
     assert result["applications_opentelemetry_demo_load_generator_browser_enabled"] is False
     assert result["applications_opentelemetry_demo_load_generator_users"] == 20
     assert result["applications_opentelemetry_demo_load_generator_spawn_rate"] == 4

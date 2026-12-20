@@ -10,8 +10,6 @@ All benchmark scenarios available in ITBench.
 | 31 | sre | opentelemetry-demo | ingress-port-blocking-network-policy |
 | 33 | sre | opentelemetry-demo | nonexistent-kubernetes-workload-node, nonexistent-kubernetes-workload-node |
 | 34 | sre | opentelemetry-demo | valkey-workload-changed-password |
-| 37 | finops | opentelemetry-demo |  |
-| 38 | finops | opentelemetry-demo | misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler |
 | 39 | sre | opentelemetry-demo | cordoned-kubernetes-worker-node |
 | 40 | sre | opentelemetry-demo | valkey-workload-out-of-memory |
 | 42 | sre | opentelemetry-demo | priority-kubernetes-workload-priority-preemption |
