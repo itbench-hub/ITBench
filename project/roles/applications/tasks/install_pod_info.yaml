@@ -17,6 +17,18 @@
         repo: "{{ github_tag_pod_info.url }}"
         version: "{{ github_tag_pod_info.commit }}"
 
+    - name: Remove hardcoded namespace from upstream microservices kustomization
+      ansible.builtin.lineinfile:
+        path: "{{ [applications_pod_info_install_directory.path, 'upstream', 'deploy', 'microservices', 'kustomization.yaml'] | ansible.builtin.path_join }}"
+        regexp: '^\s*namespace:\s*microservices'
+        state: absent
+
+    - name: Remove namespace.yaml from upstream microservices kustomization
+      ansible.builtin.lineinfile:
+        path: "{{ [applications_pod_info_install_directory.path, 'upstream', 'deploy', 'microservices', 'kustomization.yaml'] | ansible.builtin.path_join }}"
+        regexp: '^\s*-\s*namespace\.yaml'
+        state: absent
+
     - name: Copy the Kustomize overlay next to the checkout
       ansible.builtin.copy:
         dest: "{{ [applications_pod_info_install_directory.path, 'overlay'] | ansible.builtin.path_join }}"

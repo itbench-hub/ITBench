@@ -50,6 +50,7 @@ def test_deploy_environment_full_success(repo: ITBenchRepository) -> None:
             "applications_bank_of_anthos_enabled": False,
             "applications_microservices_demo_enabled": False,
             "applications_opentelemetry_demo_enabled": False,
+            "applications_pod_info_enabled": False,
         },
     )
 
@@ -72,6 +73,7 @@ def test_deploy_environment_full_success(repo: ITBenchRepository) -> None:
         "applications_bank_of_anthos_enabled": False,
         "applications_microservices_demo_enabled": False,
         "applications_opentelemetry_demo_enabled": False,
+        "applications_pod_info_enabled": False,
         **_APPLICATION_SETTINGS,
         "environment_tool_management_enabled": True,
         "environment_application_management_enabled": True,

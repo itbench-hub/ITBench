@@ -142,6 +142,7 @@ def test_applications_wizard_preselects_choices_from_role_defaults(
             "applications_bank_of_anthos_enabled": False,
             "applications_microservices_demo_enabled": False,
             "applications_opentelemetry_demo_enabled": True,
+            "applications_pod_info_enabled": False,
         },
     )
 
@@ -156,6 +157,7 @@ def test_applications_wizard_preselects_choices_from_role_defaults(
         ("Bank of Anthos", "bank_of_anthos", False),
         ("Microservices Demo", "microservices_demo", False),
         ("OpenTelemetry Demo", "opentelemetry_demo", True),
+        ("Pod Info", "pod_info", False),
     ]
 
 
@@ -168,6 +170,7 @@ def test_applications_wizard_checkbox_and_subforms(
             "applications_bank_of_anthos_enabled": False,
             "applications_microservices_demo_enabled": False,
             "applications_opentelemetry_demo_enabled": False,
+            "applications_pod_info_enabled": False,
             "applications_opentelemetry_demo_load_generator_browser_enabled": False,
             "applications_opentelemetry_demo_load_generator_users": 50,
             "applications_opentelemetry_demo_load_generator_spawn_rate": 5,
@@ -194,6 +197,7 @@ def test_applications_wizard_checkbox_and_subforms(
     assert result["applications_bank_of_anthos_enabled"] is False
     assert result["applications_microservices_demo_enabled"] is False
     assert result["applications_opentelemetry_demo_enabled"] is True
+    assert result["applications_pod_info_enabled"] is False
     assert result["applications_opentelemetry_demo_load_generator_browser_enabled"] is False
     assert result["applications_opentelemetry_demo_load_generator_users"] == 20
     assert result["applications_opentelemetry_demo_load_generator_spawn_rate"] == 4
@@ -208,6 +212,7 @@ def test_applications_wizard_bank_of_anthos_selected(
             "applications_bank_of_anthos_enabled": False,
             "applications_microservices_demo_enabled": False,
             "applications_opentelemetry_demo_enabled": False,
+            "applications_pod_info_enabled": False,
         },
     )
 
@@ -225,6 +230,7 @@ def test_applications_wizard_bank_of_anthos_selected(
     assert result["applications_bank_of_anthos_enabled"] is True
     assert result["applications_microservices_demo_enabled"] is False
     assert result["applications_opentelemetry_demo_enabled"] is False
+    assert result["applications_pod_info_enabled"] is False
 
 
 def test_applications_wizard_non_tty(variables: ITBenchEnvironmentVariables, repo: ITBenchRepository) -> None:
@@ -232,6 +238,7 @@ def test_applications_wizard_non_tty(variables: ITBenchEnvironmentVariables, rep
         "applications_bank_of_anthos_enabled": False,
         "applications_microservices_demo_enabled": False,
         "applications_opentelemetry_demo_enabled": False,
+        "applications_pod_info_enabled": False,
     }
     _write_defaults(repo, applications=defaults)
 

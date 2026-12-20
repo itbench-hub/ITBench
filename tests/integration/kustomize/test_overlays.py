@@ -84,6 +84,12 @@ def microservices_demo(tmp_path_factory: pytest.TempPathFactory) -> list[dict]:
 def pod_info(tmp_path_factory: pytest.TempPathFactory) -> list[dict]:
     root = tmp_path_factory.mktemp("pod-info")
     _checkout("github_tag_pod_info", root / "upstream")
+    upstream_kustomization = root / "upstream" / "deploy" / "microservices" / "kustomization.yaml"
+    doc = yaml.safe_load(upstream_kustomization.read_text(encoding="utf-8"))
+    doc.pop("namespace", None)
+    if "resources" in doc and isinstance(doc["resources"], list):
+        doc["resources"] = [r for r in doc["resources"] if r != "namespace.yaml"]
+    upstream_kustomization.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
     shutil.copytree(KUSTOMIZE_DIRECTORY / "pod_info" / "overlay", root / "overlay")
     return _kustomize_build(root / "overlay")
 
