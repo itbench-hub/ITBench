@@ -3,7 +3,7 @@ module github.com/itbench-hub/ITBench/components/telemetry/topology
 go 1.26.0
 
 require (
-	github.com/ClickHouse/clickhouse-go/v2 v2.52.0
+	github.com/ClickHouse/clickhouse-go/v2 v2.53.0
 	github.com/testcontainers/testcontainers-go/modules/clickhouse v0.45.0
 )
 
