@@ -1,0 +1,88 @@
+---
+# The customization of the upstream manifests lives in files/kustomize/pod_info/overlay.
+# Upstream ships deploy/microservices, which provides the multi-tier weather simulation architecture.
+# The ITBench Kustomize overlay references it and supplies the HorizontalPodAutoscalers rendered directly
+# from the upstream Helm chart (charts/podinfo/templates/hpa.yaml) using helm_template, along with sandbox tolerations.
+- name: Install PodInfo (Weather Microservices Demo)
+  block:
+    - name: Create temporary directory for install files
+      ansible.builtin.tempfile:
+        prefix: podinfo
+        state: directory
+      register: applications_pod_info_install_directory
+
+    - name: Fetch upstream PodInfo
+      ansible.builtin.git:
+        dest: "{{ [applications_pod_info_install_directory.path, 'upstream'] | ansible.builtin.path_join }}"
+        repo: "{{ github_tag_pod_info.url }}"
+        version: "{{ github_tag_pod_info.commit }}"
+
+    - name: Copy the Kustomize overlay next to the checkout
+      ansible.builtin.copy:
+        dest: "{{ [applications_pod_info_install_directory.path, 'overlay'] | ansible.builtin.path_join }}"
+        mode: preserve
+        src: "{{ [role_path, 'files', 'kustomize', 'pod_info', 'overlay'] | ansible.builtin.path_join }}/"
+
+    - name: Render HPA templates from upstream Helm Chart
+      kubernetes.core.helm_template:
+        chart_ref: "{{ helm_chart_pod_info.url }}"
+        release_name: "{{ workload.name }}"
+        release_values:
+          hpa:
+            cpu: 80
+            enabled: true
+            maxReplicas: 5
+          replicaCount: 1
+        show_only:
+          - templates/hpa.yaml
+      register: applications_pod_info_rendered_hpas
+      loop:
+        - name: climate
+        - name: forecast
+        - name: nowcast
+        - name: radar
+        - name: satellite
+        - name: station
+        - name: weather
+      loop_control:
+        label: "{{ workload.name }}"
+        loop_var: workload
+
+    - name: Write rendered HPAs to Kustomize overlay
+      ansible.builtin.copy:
+        content: "{{ applications_pod_info_rendered_hpas.results | map(attribute='stdout') | ansible.builtin.join('\n---\n') }}\n"
+        dest: "{{ [applications_pod_info_install_directory.path, 'overlay', 'hpas.yaml'] | ansible.builtin.path_join }}"
+        mode: "0644"
+
+    - name: Install PodInfo (Weather Microservices Demo)
+      kubernetes.core.k8s:
+        namespace: "{{ applications_pod_info_namespace }}"
+        resource_definition: "{{ query('kubernetes.core.kustomize', binary_path=mise_kustomize_path, dir=_rendered_directory) }}"
+        state: present
+      vars:
+        _rendered_directory: "{{ [applications_pod_info_install_directory.path, 'overlay'] | ansible.builtin.path_join }}"
+
+    - name: Wait for PodInfo workload Pods to become available
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: "{{ applications_pod_info_namespace }}"
+        wait: true
+        wait_timeout: 600
+
+  always:
+    - name: Delete the temporary directory
+      ansible.builtin.file:
+        path: "{{ applications_pod_info_install_directory.path }}"
+        state: absent
+
+- name: Create Common PrometheusRules
+  kubernetes.core.k8s:
+    state: present
+    template:
+      path: templates/kubernetes/common/prometheusrules.j2
+      variable_end_string: "]]"
+      variable_start_string: "[["
+  vars:
+    application_namespace: "{{ applications_pod_info_namespace }}"
+    group_name: podinfo
