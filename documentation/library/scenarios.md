@@ -26,6 +26,8 @@ All benchmark scenarios available in ITBench.
 | 64 | ciso | bank-of-anthos | missing-resource-limits-kyverno-policy |
 | 65 | ciso | bank-of-anthos | historical-context-lacking-kyverno-policy |
 | 67 | sre | opentelemetry-demo | invalid-kubernetes-service-selector |
+| 70 | finops | pod-info |  |
+| 71 | finops | pod-info | misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler |
 | 102 | sre | opentelemetry-demo | insufficient-kubernetes-resource-quota |
 | 105 | sre | opentelemetry-demo | invalid-kubernetes-workload-container-command |
 | 114 | sre | opentelemetry-demo | deleted-kubernetes-service |
