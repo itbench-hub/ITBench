@@ -34,7 +34,7 @@ COPY components/runner/ansible.cfg ansible.cfg
 COPY pyproject.toml pyproject.toml
 COPY uv.lock uv.lock
 
-COPY requirements.yaml requirements.yaml
+COPY components/runner/requirements.yaml requirements.yaml
 
 RUN mise exec -- uv sync --frozen --no-dev --no-install-project
 
