@@ -167,89 +167,16 @@
     timeout: 10m0s
     wait: true
 
-- name: Retrieve all pods
+- name: Wait for pods to reach ready state
   kubernetes.core.k8s_info:
     api_version: v1
     kind: Pod
     namespace: "{{ applications_opentelemetry_demo_namespace }}"
-  register: applications_otel_demo_pods
-
-- name: Wait for pods to reach ready state
-  kubernetes.core.k8s_info:
-    api_version: "{{ pod.apiVersion }}"
-    kind: "{{ pod.kind }}"
-    name: "{{ pod.metadata.name }}"
-    namespace: "{{ pod.metadata.namespace }}"
     wait: true
     wait_condition:
       status: "True"
       type: Ready
     wait_timeout: 300
-  loop: "{{ applications_otel_demo_pods.resources }}"
-  loop_control:
-    label: "pod/{{ pod.metadata.name }}"
-    loop_var: pod
-
-- name: Retrieve all deployments
-  kubernetes.core.k8s_info:
-    api_version: apps/v1
-    kind: Deployment
-    namespace: "{{ applications_opentelemetry_demo_namespace }}"
-  register: applications_otel_demo_deployments
-
-- name: Create HorizontalPodAutorscalers
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: autoscaling/v2
-      kind: HorizontalPodAutoscaler
-      metadata:
-        labels:
-          "app.kubernetes.io/name": "{{ workload.metadata.name }}"
-          "app.kubernetes.io/part-of": opentelemetry-demo
-        name: "{{ workload.metadata.name }}"
-        namespace: "{{ workload.metadata.namespace }}"
-      spec:
-        behavior:
-          scaleDown:
-            policies:
-              - periodSeconds: 60
-                type: Percent
-                value: 50
-              - periodSeconds: 60
-                type: Pods
-                value: 2
-            selectPolicy: Min
-        maxReplicas: 10
-        metrics:
-          - resource:
-              name: cpu
-              target:
-                averageUtilization: 70
-                type: Utilization
-            type: Resource
-          - resource:
-              name: memory
-              target:
-                averageUtilization: 80
-                type: Utilization
-            type: Resource
-        minReplicas: 1
-        scaleTargetRef:
-          apiVersion: "{{ workload.apiVersion }}"
-          kind: "{{ workload.kind }}"
-          name: "{{ workload.metadata.name }}"
-    state: present
-  loop: |-
-    {{
-      applications_otel_demo_deployments.resources |
-      ansible.builtin.rejectattr('metadata.name', 'equalto', 'load-generator') |
-      ansible.builtin.rejectattr('metadata.name', 'equalto', 'opentelemetry-collector')
-    }}
-  loop_control:
-    label: deployment/{{ workload.metadata.name }}
-    loop_var: workload
-  when:
-    - applications_opentelemetry_demo_kubernetes_autoscaling_enabled
 
 - name: Create Common PrometheusRules
   kubernetes.core.k8s:

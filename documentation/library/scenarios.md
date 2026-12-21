@@ -10,8 +10,6 @@ All benchmark scenarios available in ITBench.
 | 31 | sre | opentelemetry-demo | ingress-port-blocking-network-policy |
 | 33 | sre | opentelemetry-demo | nonexistent-kubernetes-workload-node, nonexistent-kubernetes-workload-node |
 | 34 | sre | opentelemetry-demo | valkey-workload-changed-password |
-| 37 | finops | opentelemetry-demo |  |
-| 38 | finops | opentelemetry-demo | misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler |
 | 39 | sre | opentelemetry-demo | cordoned-kubernetes-worker-node |
 | 40 | sre | opentelemetry-demo | valkey-workload-out-of-memory |
 | 42 | sre | opentelemetry-demo | priority-kubernetes-workload-priority-preemption |
@@ -28,6 +26,8 @@ All benchmark scenarios available in ITBench.
 | 64 | ciso | bank-of-anthos | missing-resource-limits-kyverno-policy |
 | 65 | ciso | bank-of-anthos | historical-context-lacking-kyverno-policy |
 | 67 | sre | opentelemetry-demo | invalid-kubernetes-service-selector |
+| 70 | finops | pod-info |  |
+| 71 | finops | pod-info | misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler |
 | 102 | sre | opentelemetry-demo | insufficient-kubernetes-resource-quota |
 | 105 | sre | opentelemetry-demo | invalid-kubernetes-workload-container-command |
 | 114 | sre | opentelemetry-demo | deleted-kubernetes-service |
