@@ -6,7 +6,7 @@
     release_state: absent
     wait: true
 
-- name: Delete all application namespaces
+- name: Request deletion of all application namespaces
   kubernetes.core.k8s:
     api_version: v1
     delete_all: true
@@ -14,4 +14,18 @@
     label_selectors:
       - "itbench.io/ansible-role=applications"
     state: absent
-    wait: true
+
+# NOTE: The module deletes and waits on one Namespace at a time, so the deletions are requested
+#       without waiting and verified together here, which lets the Namespaces terminate in parallel.
+
+- name: Wait for all application namespaces to be deleted
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    label_selectors:
+      - "itbench.io/ansible-role=applications"
+  register: applications_remaining_namespaces
+  delay: 5
+  retries: 120
+  until:
+    - applications_remaining_namespaces.resources | ansible.builtin.length == 0
