@@ -16,8 +16,13 @@
         that:
           - faults_load_generator.resources | ansible.builtin.length == 1
           - faults_load_generator.resources[0].spec.replicas == 3
+          - _container.resources.limits.cpu == "1"
+          - _container.resources.limits.memory == "256Mi"
+          - '"port = 8080\n" in (_container.args | ansible.builtin.last)'
         fail_msg: Load generator not found. Fault injection failed.
         success_msg: Load generator found.
+      vars:
+        _container: "{{ faults_load_generator.resources[0].spec.template.spec.containers | ansible.builtin.first }}"
 
     - name: Validate injection record
       ansible.builtin.assert:

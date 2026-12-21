@@ -9,9 +9,24 @@
   vars:
     _service: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
 
+# The load generator speaks plain HTTP/1.1, so ports declared as HTTP (by appProtocol or by an `http` name
+# prefix) are preferred. Services that declare neither fall back to any of their TCP ports.
 - name: Determine target Service port
   ansible.builtin.set_fact:
-    faults_target_port: "{{ (faults_target_service.resources[0].spec.ports | ansible.builtin.first).port }}"
+    faults_target_port: >-
+      {{
+        (_http_ports if _http_ports | ansible.builtin.length > 0 else _tcp_ports | map(attribute='port') | list) |
+        ansible.builtin.random(seed=faults_random_injection_seed)
+      }}
+  vars:
+    _tcp_ports: "{{ faults_target_service.resources[0].spec.ports | selectattr('protocol', 'equalto', 'TCP') | list }}"
+    _http_ports: >-
+      {{
+        (
+          (_tcp_ports | selectattr('appProtocol', 'defined') | selectattr('appProtocol', 'equalto', 'http') | list) +
+          (_tcp_ports | selectattr('name', 'defined') | selectattr('name', 'match', '^http(-|$)') | list)
+        ) | map(attribute='port') | ansible.builtin.unique | list
+      }}
 
 # The load generator is created as a Deployment so the storm is sustained and scales with its replica count,
 # mirroring a workload whose every pod floods a dependency on start-up. Its settings are runtime only, so no
@@ -59,6 +74,13 @@
                         threading.Thread(target=storm, daemon=True).start()
                     while True:
                         time.sleep(3600)
+                resources:
+                  limits:
+                    cpu: "1"
+                    memory: 256Mi
+                  requests:
+                    cpu: 250m
+                    memory: 128Mi
                 securityContext:
                   allowPrivilegeEscalation: false
                   capabilities:
