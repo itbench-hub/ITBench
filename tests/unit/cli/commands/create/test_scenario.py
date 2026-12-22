@@ -17,7 +17,7 @@ from itbench.library.application import application_library
 from itbench.library.fault import fault_library
 from itbench.models.entries.fault import ITBenchLibraryFaultEntry, Tags, TargetReference
 from itbench.models.entries.platform import ITBenchPlatform
-from itbench.models.kubernetes import KubernetesObjectKind
+from itbench.models.kubernetes import KubernetesObjectKind, kind_matches_constraint
 
 
 def test_ask_target_returns_fault_target() -> None:
@@ -77,7 +77,7 @@ def test_ask_target_suggests_the_kind_that_the_fault_declares_at_the_position() 
         second_prompt = mock_select.call_args
 
     assert first_prompt.args[0] == "    Target 1 kind:"
-    assert first_prompt.kwargs["default"] == "Deployment"
+    assert kind_matches_constraint(first_prompt.kwargs["default"], KubernetesObjectKind.KubernetesWorkload)
     assert second_prompt.args[0] == "    Target 2 kind:"
     assert second_prompt.kwargs["default"] == "Service"
 

@@ -56,21 +56,26 @@
         fail_msg: Workload does not have nodeSelector. Fault injection failed.
         success_msg: Workload has nodeSelector.
 
-    - name: Retrieve critical-data-collector deployment
+    - name: Retrieve preemptor deployment
       kubernetes.core.k8s_info:
         api_version: apps/v1
         kind: Deployment
-        name: critical-data-collector
+        name: preempting-workload
         namespace: priority-k8s-workload-priority-preemption-test
       register: faults_critical_deployment
 
-    - name: Validate critical deployment exists
+    - name: Validate preemptor deployment has high priority and the node of the workload
       ansible.builtin.assert:
         that:
           - faults_critical_deployment.resources | ansible.builtin.length == 1
           - faults_critical_deployment.resources[0].spec.template.spec.priorityClassName == 'application-critical'
-        fail_msg: Critical deployment not found or misconfigured. Fault injection failed.
-        success_msg: Critical deployment found with high priority.
+          - >-
+            faults_critical_deployment.resources[0].spec.template.spec.nodeSelector['kubernetes.io/hostname'] ==
+            faults_deployment.resources[0].spec.template.spec.nodeSelector['kubernetes.io/hostname']
+          - faults_critical_deployment.resources[0].spec.replicas == 2
+          - faults_critical_deployment.resources[0].spec.template.spec.containers[0].resources.requests.cpu is ansible.builtin.defined
+        fail_msg: Preemptor deployment not found or misconfigured. Fault injection failed.
+        success_msg: Preemptor deployment found with high priority.
 
     - name: Find entry files
       ansible.builtin.find:
@@ -108,8 +113,11 @@
           - _workload_entry.action.paths == ["$.spec.template.spec.nodeSelector", "$.spec.template.spec.priorityClassName"]
           - _workload_entry.root_cause
           - _workload_entry.object == _deployment
-          - _critical_deployment_entry.action.type == "created"
-          - _critical_deployment_entry.action.paths is ansible.builtin.undefined
+          - _critical_deployment_entry.action.type == "modified"
+          - _critical_deployment_entry.action.paths | ansible.builtin.length == 4
+          - "'$.spec.replicas' in _critical_deployment_entry.action.paths"
+          - "'$.spec.template.spec.nodeSelector' in _critical_deployment_entry.action.paths"
+          - "'$.spec.template.spec.priorityClassName' in _critical_deployment_entry.action.paths"
           - _critical_deployment_entry.root_cause
           - _critical_deployment_entry.object == _critical_deployment
         fail_msg: Injection record is missing or incorrect.
@@ -118,7 +126,7 @@
         _critical_deployment:
           apiVersion: apps/v1
           kind: Deployment
-          name: critical-data-collector
+          name: preempting-workload
           namespace: priority-k8s-workload-priority-preemption-test
         _critical_deployment_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/4-entry.json') | ansible.builtin.from_json }}"
         _deployment:

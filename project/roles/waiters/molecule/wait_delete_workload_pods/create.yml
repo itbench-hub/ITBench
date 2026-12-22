@@ -132,12 +132,20 @@
         state: present
         wait: true
 
+    - name: Create directory for injection record
+      ansible.builtin.file:
+        mode: "0755"
+        path: /tmp/molecule-wait-delete-workload-pods
+        state: directory
+
     - name: Include faults role
       ansible.builtin.include_role:
         name: faults
       vars:
         faults_injection_group: 0
         faults_injection_task: "{{ item }}"
+        faults_record_directory:
+          path: /tmp/molecule-wait-delete-workload-pods
       loop:
         - id: nonexistent-kubernetes-workload-node
           targets:

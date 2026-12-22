@@ -53,8 +53,11 @@
         name: "{{ priorityclass.result.metadata.name }}"
     _file_name: "{{ result_index + 1 }}-entry.json"
 
+# faults_targets[0] is the victim. faults_targets[1] is the preemptor: it is raised in priority and scaled up on the
+# victim's node until the victim no longer fits.
 - name: Inject fault
   vars:
+    _target_container: "{{ faults_targets[1].spec.template.spec.containers | ansible.builtin.random(seed=faults_random_injection_seed) }}"
     _target_node: "{{ faults_sandbox_nodes.resources | ansible.builtin.random(seed=faults_random_injection_seed) }}"
     _target_replicas: 2
   block:
@@ -164,52 +167,28 @@
         - false
       register: faults_python_cpu_calculator_result
 
-    - name: Create priority workload (2 replicas)
+    - name: Patch preemptor with priority class, node and resources
       kubernetes.core.k8s:
         resource_definition:
-          apiVersion: apps/v1
-          kind: Deployment
+          apiVersion: "{{ faults_targets[1].apiVersion }}"
+          kind: "{{ faults_targets[1].kind }}"
           metadata:
-            labels: "{{ _labels }}"
-            name: critical-data-collector
-            namespace: "{{ faults_targets[0].metadata.namespace }}"
+            name: "{{ faults_targets[1].metadata.name }}"
+            namespace: "{{ faults_targets[1].metadata.namespace }}"
           spec:
             replicas: "{{ _target_replicas }}"
-            selector:
-              matchLabels: "{{ _labels }}"
             template:
-              metadata:
-                labels: "{{ _labels }}"
               spec:
                 containers:
-                  - args:
-                      - infinity
-                    command:
-                      - sleep
-                    image: "{{ image_ubi10_micro.reference }}"
-                    name: worker
+                  - name: "{{ _target_container.name }}"
                     resources:
                       requests:
                         cpu: "{{ (faults_python_cpu_calculator_result.stdout | from_json).millicores.pod }}m"
-                        memory: 25Mi
                 nodeSelector:
                   "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
                 priorityClassName: application-critical
-                tolerations:
-                  - effect: NoSchedule
-                    key: itbench.io/sandbox
-                    operator: Equal
-                    value: "true"
-        state: present
-        wait: true
-      register: faults_target_priority_workload
-      vars:
-        _labels: >-
-          {{
-            faults_targets[0].metadata.labels |
-            ansible.builtin.default({}) |
-            ansible.builtin.combine({"app.kubernetes.io/name": "critical-data-collector"})
-          }}
+        state: patched
+        wait: "{{ faults_targets[1].kind != 'StatefulSet' }}"
 
     - name: Write injection record
       ansible.builtin.copy:
@@ -220,10 +199,15 @@
         _content:
           action:
             completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
-            type: created
+            type: modified
+            paths:
+              - "$.spec.replicas"
+              - "$.spec.template.spec.containers[?(@.name=='{{ _target_container.name }}')].resources.requests.cpu"
+              - "$.spec.template.spec.nodeSelector"
+              - "$.spec.template.spec.priorityClassName"
           root_cause: true
           object:
-            apiVersion: "{{ faults_target_priority_workload.result.apiVersion }}"
-            kind: "{{ faults_target_priority_workload.result.kind }}"
-            name: "{{ faults_target_priority_workload.result.metadata.name }}"
-            namespace: "{{ faults_target_priority_workload.result.metadata.namespace }}"
+            apiVersion: "{{ faults_targets[1].apiVersion }}"
+            kind: "{{ faults_targets[1].kind }}"
+            name: "{{ faults_targets[1].metadata.name }}"
+            namespace: "{{ faults_targets[1].metadata.namespace }}"
