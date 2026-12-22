@@ -13,7 +13,7 @@ from itbench.library.application import ITBenchApplicationLibrary, application_l
 from itbench.library.base import ITBenchLibraryError
 from itbench.library.fault import ITBenchFaultLibrary, fault_library
 from itbench.library.targets import ITBenchTargetsLibrary, targets_library
-from itbench.models.entries.scenario import FaultTarget, ITBenchLibraryScenarioEntry
+from itbench.models.entries.scenario import FaultInjection, FaultTarget, ITBenchLibraryScenarioEntry
 from itbench.models.kubernetes import KUBERNETES_KIND_CLASSES, kind_matches_constraint
 from itbench.repository import ITBenchRepository, repository
 
@@ -152,30 +152,50 @@ class ITBenchScenarioLibrary:
     def _target_errors(self, scenario: ITBenchScenario) -> list[str]:
         """What is wrong with the targets of *scenario*, found without a cluster. It is empty when all are valid.
 
-        Every target of every injection is checked, and every problem is reported, so a scenario is fixed in one pass.
+        An injection supplies one target for each target of its fault, in the same order, and the target at each
+        position must be of the kind that the fault declares at that position. Every target of every injection is
+        checked, and every problem is reported, so a scenario is fixed in one pass.
         """
         enabled = {application.id: application.enabled for application in scenario.entry.environment.applications}
+        return [
+            error
+            for fault in scenario.entry.faults
+            for injection in fault.injections
+            for error in self._injection_errors(injection, enabled)
+        ]
+
+    def _injection_errors(self, injection: FaultInjection, enabled: dict[str, bool]) -> list[str]:
+        """What is wrong with the targets of one *injection*. *enabled* tells which applications are enabled."""
+        constraints = self._faults[injection.id].targets
         errors: list[str] = []
-        for fault in scenario.entry.faults:
-            for injection in fault.injections:
-                constraints = self._faults[injection.id].targets
-                for target in injection.targets:
-                    kind, name = target.kubernetes.kind, target.kubernetes.name
-                    label = f"Target {target.application}/{kind}/{name} of fault '{injection.id}'"
-                    if target.application not in enabled:
-                        errors.append(f"{label}: application '{target.application}' is not declared in the scenario")
-                    elif not enabled[target.application]:
-                        errors.append(f"{label}: application '{target.application}' is not enabled in the scenario")
-                    elif target.application not in self._targets:
-                        errors.append(f"{label}: application '{target.application}' has no targets")
-                    elif not self._targets[target.application].has_kubernetes_target(kind, name):
-                        errors.append(f"{label}: application '{target.application}' has no {kind} named '{name}'")
-                    if not any(kind_matches_constraint(kind, constraint.kubernetes) for constraint in constraints):
-                        accepted = ", ".join(sorted(constraint.kubernetes.value for constraint in constraints))
-                        errors.append(
-                            f"{label}: the fault does not accept kind '{kind}' (accepts: {accepted or 'none'})"
-                        )
+        if len(injection.targets) != len(constraints):
+            expected = ", ".join(constraint.kubernetes.value for constraint in constraints)
+            errors.append(
+                f"Fault '{injection.id}' takes {len(constraints)} target(s) ({expected or 'none'}, in this order), "
+                f"but the injection has {len(injection.targets)}"
+            )
+        for position, target in enumerate(injection.targets, 1):
+            kind, name = target.kubernetes.kind, target.kubernetes.name
+            label = f"Target {target.application}/{kind}/{name} of fault '{injection.id}' (position {position})"
+            problems = [self._resource_error(target, enabled)]
+            accepted = constraints[position - 1].kubernetes if position <= len(constraints) else None
+            if accepted is not None and not kind_matches_constraint(kind, accepted):
+                problems.append(f"the fault does not accept kind '{kind}' (accepts: {accepted.value})")
+            errors.extend(f"{label}: {problem}" for problem in problems if problem)
         return errors
+
+    def _resource_error(self, target: FaultTarget, enabled: dict[str, bool]) -> str | None:
+        """Why the application of *target* does not have the resource it names, or none when it has."""
+        application, kind, name = target.application, target.kubernetes.kind, target.kubernetes.name
+        if application not in enabled:
+            return f"application '{application}' is not declared in the scenario"
+        if not enabled[application]:
+            return f"application '{application}' is not enabled in the scenario"
+        if application not in self._targets:
+            return f"application '{application}' has no targets"
+        if not self._targets[application].has_kubernetes_target(kind, name):
+            return f"application '{application}' has no {kind} named '{name}'"
+        return None
 
     def scenarios(self, on_error: Callable[[int, ITBenchLibraryError], None] | None = None) -> list[ITBenchScenario]:
         """Every scenario that loads, in numeric order.
@@ -253,7 +273,7 @@ class ITBenchScenarioLibrary:
         return resolved.model_dump(mode="json", by_alias=True, exclude_none=True)
 
     def fault_groups(self, scenario: ITBenchScenario) -> list[dict[str, Any]]:
-        """The fault groups of *scenario* as the extra variables of ``manage_faults.yaml``, one mapping for each group.
+        """The fault groups of *scenario* as the variables of ``itbench inject faults``, one mapping for each group.
 
         Only what ``scenario.yaml`` sets is passed on, except for the targets: each one is resolved to the
         ``apiVersion``, ``kind``, ``name`` and ``namespace`` of the Kubernetes object it designates.

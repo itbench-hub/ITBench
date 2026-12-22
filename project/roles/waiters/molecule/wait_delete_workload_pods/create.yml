@@ -132,23 +132,24 @@
         state: present
         wait: true
 
-    - name: Import faults role
-      ansible.builtin.import_role:
+    - name: Include faults role
+      ansible.builtin.include_role:
         name: faults
       vars:
         faults_injection_group: 0
-        faults_injection_tasks:
-          - id: nonexistent-kubernetes-workload-node
-            targets:
-              - kubernetes:
-                  apiVersion: apps/v1
-                  kind: Deployment
-                  name: test-deployment-pending
-                  namespace: delete-workload-pods-test
-          - id: nonexistent-kubernetes-workload-node
-            targets:
-              - kubernetes:
-                  apiVersion: apps/v1
-                  kind: StatefulSet
-                  name: test-statefulset-pending
-                  namespace: delete-workload-pods-test
+        faults_injection_task: "{{ item }}"
+      loop:
+        - id: nonexistent-kubernetes-workload-node
+          targets:
+            - kubernetes:
+                apiVersion: apps/v1
+                kind: Deployment
+                name: test-deployment-pending
+                namespace: delete-workload-pods-test
+        - id: nonexistent-kubernetes-workload-node
+          targets:
+            - kubernetes:
+                apiVersion: apps/v1
+                kind: StatefulSet
+                name: test-statefulset-pending
+                namespace: delete-workload-pods-test

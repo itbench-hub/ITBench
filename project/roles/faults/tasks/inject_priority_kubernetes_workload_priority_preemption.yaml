@@ -1,14 +1,4 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Retrieve sandbox nodes
   kubernetes.core.k8s_info:
     api_version: v1
@@ -71,11 +61,11 @@
     - name: Patch workload with priority class and assign to node
       kubernetes.core.k8s:
         resource_definition:
-          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-          kind: "{{ faults_target_workload.resources[0].kind }}"
+          apiVersion: "{{ faults_targets[0].apiVersion }}"
+          kind: "{{ faults_targets[0].kind }}"
           metadata:
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
           spec:
             template:
               spec:
@@ -83,17 +73,17 @@
                   "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
                 priorityClassName: application-non-critical
         state: patched
-        wait: "{{ faults_target_workload.resources[0].kind != 'StatefulSet' }}"
+        wait: "{{ faults_targets[0].kind != 'StatefulSet' }}"
 
     - name: Wait for workload to update
       kubernetes.core.k8s_info:
-        api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-      delay: 15
+        api_version: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
+      delay: 5
       register: faults_patched_workload
-      retries: 20
+      retries: 60
       until:
         - faults_patched_workload.resources | ansible.builtin.length == 1
         - faults_patched_workload.resources[0].status.observedGeneration is ansible.builtin.defined
@@ -105,7 +95,7 @@
         - faults_patched_workload.resources[0].status.currentRevision is ansible.builtin.defined
         - faults_patched_workload.resources[0].status.currentRevision == faults_patched_workload.resources[0].status.updateRevision
       when:
-        - faults_target_workload.resources[0].kind == 'StatefulSet'
+        - faults_targets[0].kind == 'StatefulSet'
 
     - name: Write injection record
       ansible.builtin.copy:
@@ -122,10 +112,10 @@
               - "$.spec.template.spec.priorityClassName"
           root_cause: true
           object:
-            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-            kind: "{{ faults_target_workload.resources[0].kind }}"
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            apiVersion: "{{ faults_targets[0].apiVersion }}"
+            kind: "{{ faults_targets[0].kind }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
 
     - name: Calculate priority pod CPU request using Python
       ansible.builtin.command:
@@ -166,7 +156,7 @@
             }))
           - >-
             {{
-              faults_target_workload.resources[0].spec.template.spec.containers |
+              faults_targets[0].spec.template.spec.containers |
               ansible.builtin.to_json
             }}
           - "{{ _target_node.status.allocatable.cpu }}"
@@ -182,7 +172,7 @@
           metadata:
             labels: "{{ _labels }}"
             name: critical-data-collector
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
           spec:
             replicas: "{{ _target_replicas }}"
             selector:
@@ -216,7 +206,7 @@
       vars:
         _labels: >-
           {{
-            faults_target_workload.resources[0].metadata.labels |
+            faults_targets[0].metadata.labels |
             ansible.builtin.default({}) |
             ansible.builtin.combine({"app.kubernetes.io/name": "critical-data-collector"})
           }}

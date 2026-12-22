@@ -1,22 +1,12 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Create ResourceQuota
   kubernetes.core.k8s:
     resource_definition:
       apiVersion: v1
       kind: ResourceQuota
       metadata:
-        name: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.namespace }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         hard:
           "requests.memory": 1Gi
@@ -42,10 +32,10 @@
 
 - name: Scale down workload
   kubernetes.core.k8s_scale:
-    api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
-    kind: "{{ faults_target_workload.resources[0].kind }}"
-    name: "{{ faults_target_workload.resources[0].metadata.name }}"
-    namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+    api_version: "{{ faults_targets[0].apiVersion }}"
+    kind: "{{ faults_targets[0].kind }}"
+    name: "{{ faults_targets[0].metadata.name }}"
+    namespace: "{{ faults_targets[0].metadata.namespace }}"
     replicas: 0
     wait: true
     wait_timeout: 60
@@ -66,10 +56,10 @@
           - "$.spec.replicas"
       root_cause: false
       object:
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
 
 # NOTE: Do not wait for the following operation to complete successfully.
 #       It will not because the workload will use more than what is allowed
@@ -77,11 +67,11 @@
 
 - name: Scale up workload
   kubernetes.core.k8s_scale:
-    api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
-    kind: "{{ faults_target_workload.resources[0].kind }}"
-    name: "{{ faults_target_workload.resources[0].metadata.name }}"
-    namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-    replicas: "{{ faults_target_workload.resources[0].spec.replicas }}"
+    api_version: "{{ faults_targets[0].apiVersion }}"
+    kind: "{{ faults_targets[0].kind }}"
+    name: "{{ faults_targets[0].metadata.name }}"
+    namespace: "{{ faults_targets[0].metadata.namespace }}"
+    replicas: "{{ faults_targets[0].spec.replicas }}"
     wait: false
 
 - name: Write injection record
@@ -98,7 +88,7 @@
           - "$.spec.replicas"
       root_cause: false
       object:
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"

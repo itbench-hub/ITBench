@@ -1,14 +1,4 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Retrieve sandbox nodes
   kubernetes.core.k8s_info:
     api_version: v1
@@ -20,11 +10,11 @@
 - name: Update workload node selector
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-      kind: "{{ faults_target_workload.resources[0].kind }}"
+      apiVersion: "{{ faults_targets[0].apiVersion }}"
+      kind: "{{ faults_targets[0].kind }}"
       metadata:
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         template:
           spec:
@@ -57,7 +47,7 @@
           - "$.spec.template.spec.nodeSelector['kubernetes.io/hostname']"
       root_cause: true
       object:
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"

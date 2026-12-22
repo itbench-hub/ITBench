@@ -21,8 +21,8 @@ def test_remove_faults_success() -> None:
     assert "Faults removed successfully" in result.output
     mock_run.assert_called_once()
     invocation = mock_run.call_args.args[0]
-    assert invocation.playbook == "manage_faults.yaml"
-    assert invocation.tags == ("remove_faults",)
+    assert invocation.playbook == "remove_faults.yaml"
+    assert invocation.tags == ("remove",)
     assert invocation.kubeconfig == "/kube.conf"
     assert invocation.trial == ITBenchRun().trial()
     assert mock_run.call_args.kwargs["verbose"] is False
@@ -46,7 +46,7 @@ def test_remove_faults_works_on_the_given_trial() -> None:
 
 
 def test_remove_faults_playbook_failure(tmp_path: Path) -> None:
-    error = AnsibleRunnerInvocationError("manage_faults.yaml", 2, tmp_path)
+    error = AnsibleRunnerInvocationError("remove_faults.yaml", 2, tmp_path)
 
     with patch.object(AnsibleRunnerInvocation, "run", autospec=True, side_effect=error):
         result = CliRunner().invoke(remove_faults, ["--kubeconfig", "/kube.conf"])

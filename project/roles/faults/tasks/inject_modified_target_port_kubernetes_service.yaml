@@ -1,22 +1,12 @@
 ---
-- name: Retrieve {{ _service.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _service.apiVersion }}"
-    kind: "{{ _service.kind }}"
-    name: "{{ _service.name }}"
-    namespace: "{{ _service.namespace }}"
-  register: faults_target_service
-  vars:
-    _service: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Update service ports
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
-      kind: "{{ faults_target_service.resources[0].kind }}"
+      apiVersion: "{{ faults_targets[0].apiVersion }}"
+      kind: "{{ faults_targets[0].kind }}"
       metadata:
-        name: "{{ faults_target_service.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         ports: >-
           {{
@@ -28,7 +18,7 @@
             ]
           }}
     state: patched
-  loop: "{{ faults_target_service.resources[0].spec.ports }}"
+  loop: "{{ faults_targets[0].spec.ports }}"
   loop_control:
     label: port/{{ port.port }}
     loop_var: port
@@ -51,7 +41,7 @@
           - "$.spec.ports"
       root_cause: true
       object:
-        apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
-        kind: "{{ faults_target_service.resources[0].kind }}"
-        name: "{{ faults_target_service.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"

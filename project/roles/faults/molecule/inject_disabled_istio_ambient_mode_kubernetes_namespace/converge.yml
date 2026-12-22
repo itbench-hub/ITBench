@@ -2,24 +2,25 @@
 - name: Run fault injection test
   hosts:
     - localhost
+  gather_facts: false
+  vars:
+    faults_injection_group: 0
+    faults_injection_task:
+      id: disabled-istio-ambient-mode-kubernetes-namespace
+      targets:
+        - kubernetes:
+            apiVersion: v1
+            kind: Namespace
+            name: disabled-istio-ambient-mode-kubernetes-namespace-test
+    faults_record_directory:
+      path: /tmp/molecule-inject-disabled-istio-ambient-mode-kubernetes-namespace
   tasks:
     - name: Create directory for injection record
       ansible.builtin.file:
         mode: "0755"
-        path: /tmp/molecule-inject-disabled-istio-ambient-mode-kubernetes-namespace
+        path: "{{ faults_record_directory.path }}"
         state: directory
 
     - name: Import faults role
       ansible.builtin.import_role:
         name: faults
-      vars:
-        faults_injection_group: 0
-        faults_injection_tasks:
-          - id: disabled-istio-ambient-mode-kubernetes-namespace
-            targets:
-              - kubernetes:
-                  apiVersion: v1
-                  kind: Namespace
-                  name: disabled-istio-ambient-mode-kubernetes-namespace-test
-        faults_localhost_storage:
-          path: /tmp/molecule-inject-disabled-istio-ambient-mode-kubernetes-namespace

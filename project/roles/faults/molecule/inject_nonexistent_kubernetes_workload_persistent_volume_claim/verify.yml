@@ -48,14 +48,30 @@
         fail_msg: Workload successfully scheduled pods. Fault injection failed.
         success_msg: Workload cannot schedule pods.
 
+    - name: Find entry files
+      ansible.builtin.find:
+        paths: "{{ _directory }}"
+        patterns: "*-entry.json"
+      register: faults_entry_files
+      vars:
+        _directory: /tmp/molecule-inject-nonexistent-kubernetes-workload-persistent-volume-claim
+
+    - name: Validate that entry files are contiguous from 1
+      ansible.builtin.assert:
+        that:
+          - faults_entry_files.files | ansible.builtin.length == 2
+          - >-
+            faults_entry_files.files |
+            ansible.builtin.map(attribute='path') |
+            ansible.builtin.map('ansible.builtin.basename') |
+            ansible.builtin.sort == ['1-entry.json', '2-entry.json']
+        fail_msg: Entry files are not contiguous from 1.
+        success_msg: Entry files are contiguous from 1.
+
     # The workload only mounts the claim, so it is not a root cause: the claim is.
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - '_metadata.fault == {"group": 0, "id": "nonexistent-kubernetes-workload-persistent-volume-claim", "index": 0}'
-          - '_metadata.targets == [{"kubernetes": _deployment}]'
-          - _started.status == "started"
-          - _ended.status == "completed"
           - _claim_entry.action.type == "created"
           - _claim_entry.action.paths is ansible.builtin.undefined
           - _claim_entry.root_cause
@@ -73,9 +89,7 @@
           kind: Deployment
           name: compromised-workload
           namespace: nonexistent-kubernetes-workload-persistent-volume-claim-test
-        _directory: /tmp/molecule-inject-nonexistent-kubernetes-workload-persistent-volume-claim/0-nonexistent-kubernetes-workload-persistent-volume-claim
-        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
-        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _directory: /tmp/molecule-inject-nonexistent-kubernetes-workload-persistent-volume-claim
         _paths:
           - "$.spec.template.spec.containers[?(@.name=='server')].volumeMounts"
           - "$.spec.template.spec.securityContext.fsGroup"
@@ -85,5 +99,4 @@
           kind: PersistentVolumeClaim
           name: compromised-workload-data-storage
           namespace: nonexistent-kubernetes-workload-persistent-volume-claim-test
-        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"
         _workload_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"

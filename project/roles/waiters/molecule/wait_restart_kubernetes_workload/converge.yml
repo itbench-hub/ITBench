@@ -1,17 +1,24 @@
 ---
-- name: Run waiter tasks
+- name: Run waiter task
   hosts:
     - localhost
+  gather_facts: false
+  vars:
+    waiters_record_directory: /tmp/molecule-wait-restart-kubernetes-workload
+    waiters_task:
+      id: restart-kubernetes-workload
+      workload:
+        apiVersion: apps/v1
+        kind: Deployment
+        name: test-workload
+        namespace: restart-kubernetes-workload-test
   tasks:
+    - name: Create directory for injection record
+      ansible.builtin.file:
+        mode: "0755"
+        path: "{{ waiters_record_directory }}"
+        state: directory
+
     - name: Import waiters role
       ansible.builtin.import_role:
         name: waiters
-      vars:
-        waiters_phase: post-injection
-        waiters_tasks:
-          - id: restart-kubernetes-workload
-            workload:
-              apiVersion: apps/v1
-              kind: Deployment
-              name: test-workload
-              namespace: restart-kubernetes-workload-test

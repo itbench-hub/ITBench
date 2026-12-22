@@ -1,14 +1,4 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Create ConfigMaps to pressure etcd storage
   kubernetes.core.k8s:
     resource_definition:
@@ -17,12 +7,12 @@
         metadata:
           labels: >-
             {{
-              faults_target_workload.resources[0].metadata.labels |
+              faults_targets[0].metadata.labels |
               ansible.builtin.default({}) |
               ansible.builtin.combine({"app.kubernetes.io/component": "database"})
             }}
-          name: "{{ faults_target_workload.resources[0].metadata.name }}-database-config"
-          namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+          name: "{{ faults_targets[0].metadata.name }}-database-config"
+          namespace: "{{ faults_targets[0].metadata.namespace }}"
         data:
           payload: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_lowercase,digits length=921600') }}"
       - apiVersion: v1
@@ -30,12 +20,12 @@
         metadata:
           labels: >-
             {{
-              faults_target_workload.resources[0].metadata.labels |
+              faults_targets[0].metadata.labels |
               ansible.builtin.default({}) |
               ansible.builtin.combine({"app.kubernetes.io/component": "storage"})
             }}
-          name: "{{ faults_target_workload.resources[0].metadata.name }}-storage-config"
-          namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+          name: "{{ faults_targets[0].metadata.name }}-storage-config"
+          namespace: "{{ faults_targets[0].metadata.namespace }}"
         data:
           payload: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_lowercase,digits length=921600') }}"
       - apiVersion: v1
@@ -43,12 +33,12 @@
         metadata:
           labels: >-
             {{
-              faults_target_workload.resources[0].metadata.labels |
+              faults_targets[0].metadata.labels |
               ansible.builtin.default({}) |
               ansible.builtin.combine({"app.kubernetes.io/component": "processor"})
             }}
-          name: "{{ faults_target_workload.resources[0].metadata.name }}-offline-config"
-          namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+          name: "{{ faults_targets[0].metadata.name }}-offline-config"
+          namespace: "{{ faults_targets[0].metadata.namespace }}"
         data:
           payload: "{{ lookup('ansible.builtin.password', '/dev/null chars=ascii_lowercase,digits length=921600') }}"
     state: present

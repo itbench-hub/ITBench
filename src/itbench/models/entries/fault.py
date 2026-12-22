@@ -137,7 +137,7 @@ class TargetReference(BaseModel):
     """A type reference declaring what kind of Kubernetes object a fault targets.
 
     Uses the model class name rather than a full object instance — the concrete
-    object is supplied in the scenario injection's ``targets`` list.
+    object is supplied in the scenario injection's ``targets`` list, at the same position.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -228,9 +228,9 @@ class ITBenchLibraryFaultEntry(ITBenchLibraryNamedEntry):
         default_factory=list,
         description=(
             "Kubernetes object types this fault targets, by model class name. "
-            "Scenario injections must supply a matching concrete object in their own targets list."
+            "The order matters, like the arguments of a call, and scenario injections must supply a matching concrete object "
+            "at each position of their own targets list. The same type may appear at several positions."
         ),
-        json_schema_extra={"uniqueItems": True},
     )
 
     @property

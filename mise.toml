@@ -43,6 +43,10 @@ run = "uv run ruff check src tests"
 description = "Lint all files"
 depends = ["lint:ansible", "lint:python"]
 
+[tasks."test:functional"]
+description = "Run ITBench functional tests: the CLI and the playbooks run for real, and the files they leave are checked"
+run = "uv run --group dev pytest --functional -m functional -v tests/functional"
+
 [tasks."test:integration:cli"]
 description = "Run ITBench CLI integration tests"
 run = "uv run --group dev pytest --integration -m integration -v tests/integration/cli"
@@ -71,8 +75,7 @@ uv run molecule test --all --report --command-borders \
     -e inject_disabled_istio_ambient_mode_kubernetes_namespace \
     -e inject_historical_context_lacking_kyverno_policy \
     -e inject_missing_resource_limits_kyverno_policy \
-    -e inject_valkey_workload_out_of_memory \
-    -e inject_valkey_workload_changed_password
+    -e inject_valkey_workload_out_of_memory
 """
 
 [tasks."test:molecule:faults:istio"]
@@ -99,8 +102,7 @@ description = "Run Valkey Molecule tests for the Faults role"
 dir = "{{config_root}}/project/roles/faults"
 run = """
 uv run molecule test --report --command-borders \
-    -s inject_valkey_workload_out_of_memory \
-    -s inject_valkey_workload_changed_password
+    -s inject_valkey_workload_out_of_memory
 """
 
 [tasks."test:molecule:waiters"]

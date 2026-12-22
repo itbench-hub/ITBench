@@ -158,6 +158,22 @@ def test_render_fault_does_not_interpret_markup(capsys: pytest.CaptureFixture[st
     assert "https://example.com/[x]" in out
 
 
+def test_render_fault_numbers_the_targets_in_order(capsys: pytest.CaptureFixture[str]) -> None:
+    fault = _fault(
+        targets=[
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload),
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesService),
+        ]
+    )
+
+    _render_fault("sample-fault", fault)
+
+    out = capsys.readouterr().out
+    assert "1. kubernetes: KubernetesWorkload" in out
+    assert "2. kubernetes: KubernetesService" in out
+    assert out.index("1. kubernetes") < out.index("2. kubernetes")
+
+
 def test_render_fault_example_is_valid_yaml(capsys: pytest.CaptureFixture[str]) -> None:
     _render_fault("sample-fault", _fault())
 

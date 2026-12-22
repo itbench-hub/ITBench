@@ -1,23 +1,13 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Create ConfigMap
   kubernetes.core.k8s:
     resource_definition:
       apiVersion: v1
       kind: ConfigMap
       metadata:
-        labels: "{{ faults_target_workload.resources[0].metadata.labels | ansible.builtin.default({}) }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        labels: "{{ faults_targets[0].metadata.labels | ansible.builtin.default({}) }}"
+        name: "{{ faults_targets[0].metadata.name }}-config"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       data:
         config: |-
           {
@@ -73,11 +63,11 @@
 - name: Update workload init containers
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-      kind: "{{ faults_target_workload.resources[0].kind }}"
+      apiVersion: "{{ faults_targets[0].apiVersion }}"
+      kind: "{{ faults_targets[0].kind }}"
       metadata:
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         template:
           spec:
@@ -105,14 +95,14 @@
                   items:
                     - key: config
                       path: config.json
-                  name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
+                  name: "{{ faults_targets[0].metadata.name }}-config"
                 name: config
               - configMap:
                   defaultMode: 0755
                   items:
                     - key: script
                       path: load_config.py
-                  name: "{{ faults_target_workload.resources[0].metadata.name }}-config"
+                  name: "{{ faults_targets[0].metadata.name }}-config"
                 name: scripts
     state: patched
 
@@ -132,7 +122,7 @@
           - "$.spec.template.spec.volumes[?(@.name=='scripts')]"
       root_cause: false
       object:
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"

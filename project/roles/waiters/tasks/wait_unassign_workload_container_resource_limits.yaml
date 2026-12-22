@@ -2,16 +2,16 @@
 - name: Remove resource limits from workload container
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ waiter_task.workload.apiVersion }}"
-      kind: "{{ waiter_task.workload.kind }}"
+      apiVersion: "{{ waiters_task.workload.apiVersion }}"
+      kind: "{{ waiters_task.workload.kind }}"
       metadata:
-        name: "{{ waiter_task.workload.name }}"
-        namespace: "{{ waiter_task.workload.namespace }}"
+        name: "{{ waiters_task.workload.name }}"
+        namespace: "{{ waiters_task.workload.namespace }}"
       spec:
         template:
           spec:
             containers:
-              - name: "{{ waiter_task.container }}"
+              - name: "{{ waiters_task.container }}"
                 resources:
                   limits:
     state: patched
@@ -19,7 +19,7 @@
 - name: Write injection record
   ansible.builtin.copy:
     content: "{{ _content | ansible.builtin.to_nice_json }}\n"
-    dest: "{{ [waiters_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    dest: "{{ [waiters_record_directory, '1-entry.json'] | ansible.builtin.path_join }}"
     mode: "0644"
   vars:
     _content:
@@ -27,10 +27,10 @@
         completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
         type: modified
         paths:
-          - "$.spec.template.spec.containers[?(@.name=='{{ waiter_task.container }}')].resources.limits"
+          - "$.spec.template.spec.containers[?(@.name=='{{ waiters_task.container }}')].resources.limits"
       root_cause: false
       object:
-        apiVersion: "{{ waiter_task.workload.apiVersion }}"
-        kind: "{{ waiter_task.workload.kind }}"
-        name: "{{ waiter_task.workload.name }}"
-        namespace: "{{ waiter_task.workload.namespace }}"
+        apiVersion: "{{ waiters_task.workload.apiVersion }}"
+        kind: "{{ waiters_task.workload.kind }}"
+        name: "{{ waiters_task.workload.name }}"
+        namespace: "{{ waiters_task.workload.namespace }}"

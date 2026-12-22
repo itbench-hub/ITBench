@@ -1,34 +1,24 @@
 ---
-- name: Retrieve {{ _service.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _service.apiVersion }}"
-    kind: "{{ _service.kind }}"
-    name: "{{ _service.name }}"
-    namespace: "{{ _service.namespace }}"
-  register: faults_target_service
-  vars:
-    _service: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Update service selector
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
-      kind: "{{ faults_target_service.resources[0].kind }}"
+      apiVersion: "{{ faults_targets[0].apiVersion }}"
+      kind: "{{ faults_targets[0].kind }}"
       metadata:
-        name: "{{ faults_target_service.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         selector:
           "app.kubernetes.io/name": >-
             {{
-              faults_target_service.resources[0].metadata.name[:insert_index] ~ "o" ~
-              faults_target_service.resources[0].metadata.name[insert_index:]
+              faults_targets[0].metadata.name[:insert_index] ~ "o" ~
+              faults_targets[0].metadata.name[insert_index:]
             }}
     state: patched
   vars:
     insert_index: >-
       {{
-        (faults_target_service.resources[0].metadata.name | ansible.builtin.length) |
+        (faults_targets[0].metadata.name | ansible.builtin.length) |
         ansible.builtin.random(start=1, seed=faults_random_injection_seed)
       }}
 
@@ -36,8 +26,8 @@
   kubernetes.core.k8s_info:
     api_version: v1
     kind: Endpoints
-    name: "{{ faults_target_service.resources[0].metadata.name }}"
-    namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
+    name: "{{ faults_targets[0].metadata.name }}"
+    namespace: "{{ faults_targets[0].metadata.namespace }}"
   delay: 2
   failed_when: false
   register: faults_endpoints
@@ -61,7 +51,7 @@
           - "$.spec.selector['app.kubernetes.io/name']"
       root_cause: true
       object:
-        apiVersion: "{{ faults_target_service.resources[0].apiVersion }}"
-        kind: "{{ faults_target_service.resources[0].kind }}"
-        name: "{{ faults_target_service.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"

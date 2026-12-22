@@ -22,7 +22,7 @@ def remove_faults(trial: ITBenchTrial, kubeconfig: str, verbose: bool) -> None:
         itbench remove faults --kubeconfig ~/.kube/config
         itbench remove faults -v --kubeconfig ~/.kube/config
     """
-    invocation = runner.trial_invocation("manage_faults.yaml", trial, tags=["remove_faults"], kubeconfig=kubeconfig)
+    invocation = runner.trial_invocation("remove_faults.yaml", trial, tags=["remove"], kubeconfig=kubeconfig)
     run_step(invocation, status="Removing faults…", failure="Fault removal", verbose=verbose)
 
     console.print("[bold green]Faults removed successfully.[/bold green]")

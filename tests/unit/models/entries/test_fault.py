@@ -53,6 +53,27 @@ def test_active_fault_requires_tags_targets() -> None:
         )
 
 
+def test_fault_targets_keep_their_order_and_may_repeat_a_kind() -> None:
+    fault = ITBenchLibraryFaultEntry(
+        name="Ordered Targets Fault",
+        description="d",
+        expectation="e",
+        platform=ITBenchPlatform.Kubernetes,
+        tags=[Tags.Deployment],
+        targets=[
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesService),
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload),
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload),
+        ],
+    )
+
+    assert [target.kubernetes for target in fault.targets] == [
+        KubernetesObjectKind.KubernetesService,
+        KubernetesObjectKind.KubernetesWorkload,
+        KubernetesObjectKind.KubernetesWorkload,
+    ]
+
+
 def test_active_fault_without_signals_is_valid() -> None:
     fault = ITBenchLibraryFaultEntry(
         name="Signal Free Fault",

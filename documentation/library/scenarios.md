@@ -9,7 +9,7 @@ All benchmark scenarios available in ITBench.
 | 30 | sre | opentelemetry-demo | modified-target-port-kubernetes-service |
 | 31 | sre | opentelemetry-demo | ingress-port-blocking-network-policy |
 | 33 | sre | opentelemetry-demo | nonexistent-kubernetes-workload-node, nonexistent-kubernetes-workload-node |
-| 34 | sre | opentelemetry-demo | valkey-workload-changed-password |
+| 34 | sre | opentelemetry-demo | corrupted-kubernetes-secret-credentials |
 | 39 | sre | opentelemetry-demo | cordoned-kubernetes-worker-node |
 | 40 | sre | opentelemetry-demo | valkey-workload-out-of-memory |
 | 42 | sre | opentelemetry-demo | priority-kubernetes-workload-priority-preemption |
@@ -23,8 +23,9 @@ All benchmark scenarios available in ITBench.
 | 58 | sre | opentelemetry-demo | scaled-to-zero-kubernetes-workload |
 | 59 | sre | opentelemetry-demo | crashing-kubernetes-workload-init-container |
 | 60 | sre | opentelemetry-demo | crashing-kubernetes-workload-init-container, unsupported-architecture-kubernetes-workload-container-image |
-| 64 | ciso | bank-of-anthos | missing-resource-limits-kyverno-policy |
-| 65 | ciso | bank-of-anthos | historical-context-lacking-kyverno-policy |
+| 63 | sre | bank-of-anthos | corrupted-kubernetes-secret-credentials |
+| 64 | ciso | microservices-demo | missing-resource-limits-kyverno-policy |
+| 65 | ciso | microservices-demo | historical-context-lacking-kyverno-policy |
 | 67 | sre | opentelemetry-demo | invalid-kubernetes-service-selector |
 | 70 | finops | pod-info |  |
 | 71 | finops | pod-info | misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler, misconfigured-kubernetes-horizontal-pod-autoscaler |

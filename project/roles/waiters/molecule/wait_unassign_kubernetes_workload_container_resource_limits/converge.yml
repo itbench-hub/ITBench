@@ -1,18 +1,25 @@
 ---
-- name: Run waiter tasks
+- name: Run waiter task
   hosts:
     - localhost
+  gather_facts: false
+  vars:
+    waiters_record_directory: /tmp/molecule-wait-unassign-workload-container-resource-limits
+    waiters_task:
+      id: unassign-workload-container-resource-limits
+      workload:
+        apiVersion: apps/v1
+        kind: Deployment
+        name: compromised-workload
+        namespace: unassigned-k8-container-resource-limits-test
+      container: server
   tasks:
+    - name: Create directory for injection record
+      ansible.builtin.file:
+        mode: "0755"
+        path: "{{ waiters_record_directory }}"
+        state: directory
+
     - name: Import waiters role
       ansible.builtin.import_role:
         name: waiters
-      vars:
-        waiters_phase: post-injection
-        waiters_tasks:
-          - id: unassign-workload-container-resource-limits
-            workload:
-              apiVersion: apps/v1
-              kind: Deployment
-              name: compromised-workload
-              namespace: unassigned-k8-container-resource-limits-test
-            container: server
