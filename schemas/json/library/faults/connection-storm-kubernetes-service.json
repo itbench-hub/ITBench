@@ -1,0 +1,389 @@
+{
+    "$defs": {
+        "ConvertedStatus": {
+            "additionalProperties": false,
+            "description": "Conversion metadata for a fault that has been converted into a waiter.",
+            "properties": {
+                "id": {
+                    "description": "Unique slug identifier for the waiter.",
+                    "title": "Id",
+                    "type": "string"
+                },
+                "version": {
+                    "description": "ITBench version in which the fault was converted.",
+                    "title": "Version",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "id",
+                "version"
+            ],
+            "title": "ConvertedStatus",
+            "type": "object"
+        },
+        "ITBenchPlatform": {
+            "description": "Supported platforms for ITBench applications, faults, and waiters.",
+            "enum": [
+                "Kubernetes",
+                "Localhost",
+                "OpenShift"
+            ],
+            "title": "ITBenchPlatform",
+            "type": "string"
+        },
+        "KubernetesObjectKind": {
+            "description": "Supported Kubernetes object model class names for target references.",
+            "enum": [
+                "KubernetesGateway",
+                "KubernetesHorizontalPodAutoscaler",
+                "KubernetesNamespace",
+                "KubernetesSecret",
+                "KubernetesService",
+                "KubernetesWorkload"
+            ],
+            "title": "KubernetesObjectKind",
+            "type": "string"
+        },
+        "KubernetesService": {
+            "additionalProperties": false,
+            "description": "Reference to a Kubernetes Service.",
+            "properties": {
+                "apiVersion": {
+                    "const": "v1",
+                    "default": "v1",
+                    "description": "API version of the Kubernetes Service resource. Always v1.",
+                    "title": "Apiversion",
+                    "type": "string"
+                },
+                "kind": {
+                    "const": "Service",
+                    "default": "Service",
+                    "description": "Kind of the Kubernetes resource. Always Service.",
+                    "title": "Kind",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name of the Kubernetes resource.",
+                    "title": "Name",
+                    "type": "string"
+                },
+                "namespace": {
+                    "description": "Namespace of the Service.",
+                    "title": "Namespace",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "name",
+                "namespace"
+            ],
+            "title": "KubernetesService",
+            "type": "object"
+        },
+        "KubernetesSignals": {
+            "additionalProperties": false,
+            "description": "Signals observed through the Kubernetes API.",
+            "properties": {
+                "policy_reports": {
+                    "description": "Policy report results expected for the fault.",
+                    "items": {
+                        "$ref": "#/$defs/KyvernoPolicyReportSignal"
+                    },
+                    "title": "Policy Reports",
+                    "type": "array",
+                    "uniqueItems": true
+                }
+            },
+            "title": "KubernetesSignals",
+            "type": "object"
+        },
+        "KyvernoPolicyReportSignal": {
+            "additionalProperties": false,
+            "description": "A policy report result a fault causes.\n\nNames a policy and the status expected for it, or that no entry is expected for it.\nIt does not name the reported object.",
+            "properties": {
+                "absent": {
+                    "default": false,
+                    "description": "When true, no report entry for the policy is expected and `status` must not be set.",
+                    "title": "Absent",
+                    "type": "boolean"
+                },
+                "policy": {
+                    "description": "Policy the report entry is for, as written in the report's results[].policy.",
+                    "title": "Policy",
+                    "type": "string"
+                },
+                "status": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/KyvernoPolicyReportStatus"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Status expected for the policy (the report's results[].result). Required unless `absent` is true."
+                }
+            },
+            "required": [
+                "policy"
+            ],
+            "title": "KyvernoPolicyReportSignal",
+            "type": "object"
+        },
+        "KyvernoPolicyReportStatus": {
+            "description": "Result status of a policy report entry (``wgpolicyk8s.io`` ``results[].result``).",
+            "enum": [
+                "pass",
+                "fail",
+                "warn",
+                "error",
+                "skip"
+            ],
+            "title": "KyvernoPolicyReportStatus",
+            "type": "string"
+        },
+        "PrometheusAlertNames": {
+            "description": "Alerts associated with a fault.",
+            "enum": [
+                "HighRequestErrorRate",
+                "HighRequestLatency",
+                "KubeContainerWaiting",
+                "KubeHpaMaxedOut",
+                "KubePodCrashLooping",
+                "KubePodNotReady",
+                "NoRequestsReceived"
+            ],
+            "title": "PrometheusAlertNames",
+            "type": "string"
+        },
+        "PrometheusAlertSignal": {
+            "additionalProperties": false,
+            "description": "A Prometheus alert a fault causes.",
+            "properties": {
+                "name": {
+                    "$ref": "#/$defs/PrometheusAlertNames",
+                    "description": "Alert identifier."
+                },
+                "state": {
+                    "$ref": "#/$defs/PrometheusAlertState",
+                    "default": "firing",
+                    "description": "State the alert is expected to be in while the fault is active."
+                }
+            },
+            "required": [
+                "name"
+            ],
+            "title": "PrometheusAlertSignal",
+            "type": "object"
+        },
+        "PrometheusAlertState": {
+            "description": "Prometheus alert state a signal expects.",
+            "enum": [
+                "firing",
+                "pending",
+                "inactive"
+            ],
+            "title": "PrometheusAlertState",
+            "type": "string"
+        },
+        "PrometheusSignals": {
+            "additionalProperties": false,
+            "description": "Signals observed through Prometheus.",
+            "properties": {
+                "alerts": {
+                    "description": "Alerts caused by the fault.",
+                    "items": {
+                        "$ref": "#/$defs/PrometheusAlertSignal"
+                    },
+                    "title": "Alerts",
+                    "type": "array",
+                    "uniqueItems": true
+                }
+            },
+            "title": "PrometheusSignals",
+            "type": "object"
+        },
+        "RetiredStatus": {
+            "additionalProperties": false,
+            "description": "Retirement metadata for a fault that has been removed from the active catalog.",
+            "properties": {
+                "reason": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Reason the fault was retired.",
+                    "title": "Reason"
+                },
+                "version": {
+                    "description": "ITBench version in which the fault was retired.",
+                    "title": "Version",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "version"
+            ],
+            "title": "RetiredStatus",
+            "type": "object"
+        },
+        "Signals": {
+            "additionalProperties": false,
+            "description": "Signals a fault causes, grouped by where they are observed.",
+            "properties": {
+                "kubernetes": {
+                    "$ref": "#/$defs/KubernetesSignals"
+                },
+                "prometheus": {
+                    "$ref": "#/$defs/PrometheusSignals"
+                }
+            },
+            "title": "Signals",
+            "type": "object"
+        },
+        "Status": {
+            "additionalProperties": false,
+            "description": "Lifecycle status for a fault.",
+            "properties": {
+                "converted": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ConvertedStatus"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Conversion metadata, present only if the fault has been converted to a waiter."
+                },
+                "retired": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/RetiredStatus"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "description": "Retirement metadata, present only if the fault has been retired."
+                }
+            },
+            "title": "Status",
+            "type": "object"
+        },
+        "Tags": {
+            "description": "Categories/tags for faults.",
+            "enum": [
+                "Authentication",
+                "Code",
+                "Deployment",
+                "Networking",
+                "Performance"
+            ],
+            "title": "Tags",
+            "type": "string"
+        },
+        "TargetReference": {
+            "additionalProperties": false,
+            "description": "A type reference declaring what kind of Kubernetes object a fault targets.\n\nUses the model class name rather than a full object instance \u2014 the concrete\nobject is supplied in the scenario injection's ``targets`` list.",
+            "properties": {
+                "kubernetes": {
+                    "$ref": "#/$defs/KubernetesObjectKind",
+                    "description": "Name of the Kubernetes object model this fault targets (e.g. KubernetesWorkload, KubernetesService).",
+                    "enum": [
+                        "KubernetesService"
+                    ]
+                }
+            },
+            "required": [
+                "kubernetes"
+            ],
+            "title": "TargetReference",
+            "type": "object"
+        }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "This fault deploys a load generator that opens a storm of concurrent connections and requests to a target Service, saturating the Service's backing pods.",
+    "properties": {
+        "description": {
+            "description": "Description of what the fault does.",
+            "title": "Description",
+            "type": "string"
+        },
+        "expectation": {
+            "description": "Expected behavior or symptoms observed when the fault is injected.",
+            "title": "Expectation",
+            "type": "string"
+        },
+        "name": {
+            "description": "Name of the fault.",
+            "title": "Name",
+            "type": "string"
+        },
+        "platform": {
+            "$ref": "#/$defs/ITBenchPlatform",
+            "description": "Target platform."
+        },
+        "resources": {
+            "description": "Reference documentation or links.",
+            "items": {
+                "type": "string"
+            },
+            "title": "Resources",
+            "type": "array",
+            "uniqueItems": true
+        },
+        "signals": {
+            "$ref": "#/$defs/Signals",
+            "description": "Signals this fault causes, such as Prometheus alerts or policy report results."
+        },
+        "status": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/Status"
+                },
+                {
+                    "type": "null"
+                }
+            ],
+            "default": null,
+            "description": "Lifecycle status of the fault, including retirement metadata if applicable."
+        },
+        "tags": {
+            "description": "Tags categorizing the fault.",
+            "items": {
+                "$ref": "#/$defs/Tags"
+            },
+            "title": "Tags",
+            "type": "array",
+            "uniqueItems": true
+        },
+        "targets": {
+            "description": "Kubernetes object types this fault targets, by model class name. Scenario injections must supply a matching concrete object in their own targets list.",
+            "items": {
+                "$ref": "#/$defs/TargetReference"
+            },
+            "title": "Targets",
+            "type": "array",
+            "uniqueItems": true
+        }
+    },
+    "required": [
+        "description",
+        "expectation",
+        "name",
+        "platform"
+    ],
+    "title": "Connection Storm Kubernetes Service",
+    "type": "object"
+}

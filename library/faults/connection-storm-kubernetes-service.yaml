@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../../schemas/json/library/faults/connection-storm-kubernetes-service.json
+---
+signals:
+  prometheus:
+    alerts:
+      - name: HighRequestLatency
+      - name: HighRequestErrorRate
+description: This fault deploys a load generator that opens a storm of concurrent connections and requests to a target Service, saturating the Service's backing pods.
+expectation: The targeted Service's backing pods become saturated. Request latency and error rates on the Service rise, and workloads that depend on the Service experience failures and timeouts. The root cause is the injected load generator, not the Service's backing workload.
+name: Connection Storm Kubernetes Service
+platform: Kubernetes
+resources:
+  - https://kubernetes.io/docs/concepts/services-networking/service/
+  - https://kubernetes.io/docs/concepts/workloads/
+  - https://kubernetes.io/docs/reference/kubernetes-api/service-resources/service-v1/
+tags:
+  - Deployment
+  - Networking
+  - Performance
+targets:
+  - kubernetes: KubernetesService

@@ -1,0 +1,55 @@
+---
+- name: Verify that fault injection succeeded
+  hosts:
+    - localhost
+  tasks:
+    - name: Retrieve load generator
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        name: upstream-connection-storm
+        namespace: connection-storm-kubernetes-service-test
+      register: faults_load_generator
+
+    - name: Validate that load generator was created
+      ansible.builtin.assert:
+        that:
+          - faults_load_generator.resources | ansible.builtin.length == 1
+          - faults_load_generator.resources[0].spec.replicas == 3
+          - _container.resources.limits.cpu == "1"
+          - _container.resources.limits.memory == "256Mi"
+          - '"port = 8080\n" in (_container.args | ansible.builtin.last)'
+        fail_msg: Load generator not found. Fault injection failed.
+        success_msg: Load generator found.
+      vars:
+        _container: "{{ faults_load_generator.resources[0].spec.template.spec.containers | ansible.builtin.first }}"
+
+    - name: Validate injection record
+      ansible.builtin.assert:
+        that:
+          - '_metadata.fault == {"group": 0, "id": "connection-storm-kubernetes-service", "index": 0}'
+          - '_metadata.targets == [{"kubernetes": _service}]'
+          - _started.status == "started"
+          - _ended.status == "completed"
+          - _entry.action.type == "created"
+          - _entry.action.paths is ansible.builtin.undefined
+          - _entry.root_cause
+          - _entry.object == _load_generator
+        fail_msg: Injection record is missing or incorrect.
+        success_msg: Injection record found.
+      vars:
+        _directory: /tmp/molecule-inject-connection-storm-kubernetes-service/0-connection-storm-kubernetes-service
+        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
+        _load_generator:
+          apiVersion: apps/v1
+          kind: Deployment
+          name: upstream-connection-storm
+          namespace: connection-storm-kubernetes-service-test
+        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _service:
+          apiVersion: v1
+          kind: Service
+          name: upstream
+          namespace: connection-storm-kubernetes-service-test
+        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"
