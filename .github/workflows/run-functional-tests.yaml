@@ -1,0 +1,54 @@
+name: Run ITBench Functional Tests
+
+# Which jobs run is decided by .github/scripts/changed-jobs.sh, not by `paths:`.
+on:
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ci-functional-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-slim
+    outputs:
+      functional-cli: ${{ steps.changes.outputs.functional-cli }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Detect changed jobs
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/changed-jobs.sh "$BASE_SHA" .github/workflows/run-functional-tests.yaml >> "$GITHUB_OUTPUT"
+
+  itbench-cli:
+    name: ITBench CLI Functional Tests
+    needs: changes
+    if: needs.changes.outputs.functional-cli == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Install project dependencies
+        run: mise run install:dependencies:dev
+      - name: Test
+        run: mise run test:functional
+
+  # Make this the only required status check: jobs skipped by `changes` count as passed, a failure or cancellation does not.
+  ci-passed:
+    name: Functional Tests Passed
+    if: always()
+    needs:
+      - changes
+      - itbench-cli
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          [[ ! " $RESULTS " =~ " failure " && ! " $RESULTS " =~ " cancelled " ]]

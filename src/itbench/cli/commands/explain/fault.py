@@ -97,9 +97,9 @@ def _render_fault(slug: str, fault: ITBenchLibraryFaultEntry) -> None:
         console.print()
 
     if fault.targets:
-        console.print("[bold]TARGETS[/bold]")
-        for target in fault.targets:
-            console.print(f"  kubernetes: {escape(target.kubernetes)}")
+        console.print("[bold]TARGETS[/bold] [dim](in the order of the scenario's targets)[/dim]")
+        for position, target in enumerate(fault.targets, 1):
+            console.print(f"  {position}. kubernetes: {escape(target.kubernetes)}")
         console.print()
 
     targets = [example for target in fault.targets if (example := _target_example(target.kubernetes)) is not None]

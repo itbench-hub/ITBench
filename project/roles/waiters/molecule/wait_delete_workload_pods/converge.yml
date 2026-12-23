@@ -1,43 +1,70 @@
 ---
+# The CLI runs each waiter as a playbook run of its own, so the role runs one waiter for each call, with its own
+# `waiters_task` and record directory.
 - name: Run waiter tasks
   hosts:
     - localhost
+  gather_facts: false
   tasks:
-    - name: Create directory for injection record
+    - name: Create directory for injection records
       ansible.builtin.file:
         mode: "0755"
-        path: /tmp/molecule-wait-delete-workload-pods
+        path: "/tmp/molecule-wait-delete-workload-pods/{{ item }}-delete-workload-pods"
         state: directory
+      loop:
+        - 0
+        - 1
+        - 2
+        - 3
 
-    - name: Import waiters role
-      ansible.builtin.import_role:
+    - name: Run waiter for the standard Deployment
+      ansible.builtin.include_role:
         name: waiters
       vars:
-        waiters_localhost_storage:
-          path: /tmp/molecule-wait-delete-workload-pods
-        waiters_phase: post-injection
-        waiters_tasks:
-          - id: delete-workload-pods
-            workload:
-              apiVersion: apps/v1
-              kind: Deployment
-              name: test-deployment-standard
-              namespace: delete-workload-pods-test
-          - id: delete-workload-pods
-            workload:
-              apiVersion: apps/v1
-              kind: Deployment
-              name: test-deployment-pending
-              namespace: delete-workload-pods-test
-          - id: delete-workload-pods
-            workload:
-              apiVersion: apps/v1
-              kind: StatefulSet
-              name: test-statefulset-standard
-              namespace: delete-workload-pods-test
-          - id: delete-workload-pods
-            workload:
-              apiVersion: apps/v1
-              kind: StatefulSet
-              name: test-statefulset-pending
-              namespace: delete-workload-pods-test
+        waiters_record_directory: /tmp/molecule-wait-delete-workload-pods/0-delete-workload-pods
+        waiters_task:
+          id: delete-workload-pods
+          workload:
+            apiVersion: apps/v1
+            kind: Deployment
+            name: test-deployment-standard
+            namespace: delete-workload-pods-test
+
+    - name: Run waiter for the pending Deployment
+      ansible.builtin.include_role:
+        name: waiters
+      vars:
+        waiters_record_directory: /tmp/molecule-wait-delete-workload-pods/1-delete-workload-pods
+        waiters_task:
+          id: delete-workload-pods
+          workload:
+            apiVersion: apps/v1
+            kind: Deployment
+            name: test-deployment-pending
+            namespace: delete-workload-pods-test
+
+    - name: Run waiter for the standard StatefulSet
+      ansible.builtin.include_role:
+        name: waiters
+      vars:
+        waiters_record_directory: /tmp/molecule-wait-delete-workload-pods/2-delete-workload-pods
+        waiters_task:
+          id: delete-workload-pods
+          workload:
+            apiVersion: apps/v1
+            kind: StatefulSet
+            name: test-statefulset-standard
+            namespace: delete-workload-pods-test
+
+    - name: Run waiter for the pending StatefulSet
+      ansible.builtin.include_role:
+        name: waiters
+      vars:
+        waiters_record_directory: /tmp/molecule-wait-delete-workload-pods/3-delete-workload-pods
+        waiters_task:
+          id: delete-workload-pods
+          workload:
+            apiVersion: apps/v1
+            kind: StatefulSet
+            name: test-statefulset-pending
+            namespace: delete-workload-pods-test

@@ -39,3 +39,31 @@
                       - infinity
         state: present
         wait: true
+
+    - name: Create blocker deployment
+      kubernetes.core.k8s:
+        resource_definition:
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: blocking-workload
+            namespace: unschedulable-k8s-pod-anti-affinity-rule-test
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                "app.kubernetes.io/name": blocking-workload
+            template:
+              metadata:
+                labels:
+                  "app.kubernetes.io/name": blocking-workload
+              spec:
+                containers:
+                  - name: server
+                    image: "{{ image_ubi10_micro.reference }}"
+                    command:
+                      - sleep
+                    args:
+                      - infinity
+        state: present
+        wait: true

@@ -2,20 +2,20 @@
 - name: Restart workloads
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ waiter_task.workload.apiVersion }}"
-      kind: "{{ waiter_task.workload.kind }}"
+      apiVersion: "{{ waiters_task.workload.apiVersion }}"
+      kind: "{{ waiters_task.workload.kind }}"
       metadata:
         annotations:
           kubectl.kubernetes.io/restartedAt: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
-        name: "{{ waiter_task.workload.name }}"
-        namespace: "{{ waiter_task.workload.namespace }}"
+        name: "{{ waiters_task.workload.name }}"
+        namespace: "{{ waiters_task.workload.namespace }}"
     state: patched
     wait: true
 
 - name: Write injection record
   ansible.builtin.copy:
     content: "{{ _content | ansible.builtin.to_nice_json }}\n"
-    dest: "{{ [waiters_record_directory.path, '1-entry.json'] | ansible.builtin.path_join }}"
+    dest: "{{ [waiters_record_directory, '1-entry.json'] | ansible.builtin.path_join }}"
     mode: "0644"
   vars:
     _content:
@@ -26,7 +26,7 @@
           - "$.metadata.annotations['kubectl.kubernetes.io/restartedAt']"
       root_cause: false
       object:
-        apiVersion: "{{ waiter_task.workload.apiVersion }}"
-        kind: "{{ waiter_task.workload.kind }}"
-        name: "{{ waiter_task.workload.name }}"
-        namespace: "{{ waiter_task.workload.namespace }}"
+        apiVersion: "{{ waiters_task.workload.apiVersion }}"
+        kind: "{{ waiters_task.workload.kind }}"
+        name: "{{ waiters_task.workload.name }}"
+        namespace: "{{ waiters_task.workload.namespace }}"

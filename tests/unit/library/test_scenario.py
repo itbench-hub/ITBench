@@ -12,7 +12,18 @@ from itbench.library.fault import ITBenchFaultLibrary
 from itbench.library.scenario import ITBenchScenario, ITBenchScenarioLibrary
 from itbench.library.targets import ITBenchTargetsLibrary
 from itbench.models.entries.domain import ITBenchDomain
-from itbench.models.entries.scenario import Application, Environment, Fault, FaultInjection, ITBenchLibraryScenarioEntry
+from itbench.models.entries.fault import ITBenchLibraryFaultEntry, Tags, TargetReference
+from itbench.models.entries.platform import ITBenchPlatform
+from itbench.models.entries.scenario import (
+    Application,
+    Environment,
+    Fault,
+    FaultInjection,
+    FaultTarget,
+    ITBenchLibraryScenarioEntry,
+    KubernetesTarget,
+)
+from itbench.models.kubernetes import KubernetesObjectKind
 from itbench.repository import ITBenchRepository
 
 _FAULT = "scaled-to-zero-kubernetes-workload"
@@ -20,6 +31,7 @@ _OTHER_FAULT = "corrupted-kubernetes-secret-credentials"
 _APPLICATION = "opentelemetry-demo"
 _WORKLOAD = {"apiVersion": "apps/v1", "kind": "Deployment", "name": "email", "namespace": "otel-demo"}
 _TARGET = {"application": _APPLICATION, "kubernetes": {"kind": "Deployment", "name": "email"}}
+_SECRET_TARGET = {"application": _APPLICATION, "kubernetes": {"kind": "Secret", "name": "valkey-credentials"}}
 
 _SCENARIO: dict[str, Any] = {
     "environment": {"applications": [{"id": _APPLICATION}], "domains": ["sre", "finops"]},
@@ -27,14 +39,14 @@ _SCENARIO: dict[str, Any] = {
         {
             "injections": [
                 {"id": _FAULT, "targets": [_TARGET]},
-                {"id": _OTHER_FAULT},
+                {"id": _OTHER_FAULT, "targets": [_SECRET_TARGET]},
             ],
             "waitFor": {
                 "preInjection": [{"id": "pause-execution", "seconds": 5}],
                 "postInjection": [{"id": "delete-workload-pods", "workload": _WORKLOAD}],
             },
         },
-        {"injections": [{"id": _FAULT}]},
+        {"injections": [{"id": _FAULT, "targets": [_TARGET]}]},
     ],
 }
 
@@ -270,17 +282,16 @@ def test_get_reports_every_invalid_target_at_once(
 ) -> None:
     _write_targeted(
         repository,
-        _target("Deployment", "email"),
-        _target("Deployment", "no-such-workload"),
         _target("Service", "email"),
+        _target("Deployment", "no-such-workload"),
         _target("Deployment", "email", "bank-of-anthos"),
     )
 
     message = _problems(library)
 
     assert message.count("\n  Target ") == 3
-    assert f"{_APPLICATION}/Deployment/no-such-workload" in message
     assert f"{_APPLICATION}/Service/email" in message
+    assert f"{_APPLICATION}/Deployment/no-such-workload" in message
     assert "bank-of-anthos/Deployment/email" in message
     assert f"{_APPLICATION}/Deployment/email" not in message
 
@@ -312,6 +323,99 @@ def test_get_reports_the_targets_of_every_injection_and_fault_block(
     assert "has no Deployment named 'second'" in message
     assert "the fault does not accept kind 'Deployment' (accepts: KubernetesSecret)" in message
     assert "Deployment/email" not in message
+
+
+def test_get_names_the_position_of_an_invalid_target(
+    repository: ITBenchRepository, library: ITBenchScenarioLibrary
+) -> None:
+    _write_targeted(repository, _target("Deployment", "no-such-workload"))
+
+    assert f"of fault '{_FAULT}' (position 1): application" in _problems(library)
+
+
+def test_get_rejects_an_injection_without_the_targets_of_its_fault(
+    repository: ITBenchRepository, library: ITBenchScenarioLibrary
+) -> None:
+    _write_targeted(repository)
+
+    assert f"Fault '{_FAULT}' takes 1 target(s) (KubernetesWorkload, in this order), but the injection has 0" in (
+        _problems(library)
+    )
+
+
+def test_get_rejects_an_injection_with_more_targets_than_its_fault_takes(
+    repository: ITBenchRepository, library: ITBenchScenarioLibrary
+) -> None:
+    _write_targeted(repository, _target("Deployment", "email"), _target("Deployment", "email"))
+
+    message = _problems(library)
+
+    assert f"Fault '{_FAULT}' takes 1 target(s) (KubernetesWorkload, in this order), but the injection has 2" in message
+    assert "does not accept kind" not in message
+
+
+_TWO_TARGET_FAULT = "two-target-fault"
+
+
+@pytest.fixture
+def two_target_library(tmp_path: Path, repository: ITBenchRepository) -> ITBenchScenarioLibrary:
+    """A scenario library whose faults are only a fault that takes a workload first and a service second."""
+    faults = ITBenchFaultLibrary(ITBenchRepository(tmp_path / "two-target"))
+    faults.add(
+        ITBenchLibraryFaultEntry(
+            name="Two Target Fault",
+            description="d",
+            expectation="e",
+            platform=ITBenchPlatform.Kubernetes,
+            tags=[Tags.Deployment],
+            targets=[
+                TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload),
+                TargetReference(kubernetes=KubernetesObjectKind.KubernetesService),
+            ],
+        )
+    )
+    return ITBenchScenarioLibrary(
+        repository, faults, ITBenchApplicationLibrary(repository), ITBenchTargetsLibrary(repository)
+    )
+
+
+def test_get_accepts_the_targets_of_a_fault_in_its_order(
+    repository: ITBenchRepository, two_target_library: ITBenchScenarioLibrary
+) -> None:
+    _write_targeted(repository, _target("Deployment", "email"), _target("Service", "email"), fault=_TWO_TARGET_FAULT)
+
+    assert two_target_library.get(1).fault_ids == [_TWO_TARGET_FAULT]
+
+
+def test_get_rejects_the_targets_of_a_fault_in_the_wrong_order(
+    repository: ITBenchRepository, two_target_library: ITBenchScenarioLibrary
+) -> None:
+    _write_targeted(repository, _target("Service", "email"), _target("Deployment", "email"), fault=_TWO_TARGET_FAULT)
+
+    message = _problems(two_target_library)
+
+    assert (
+        f"Target {_APPLICATION}/Service/email of fault '{_TWO_TARGET_FAULT}' (position 1): "
+        "the fault does not accept kind 'Service' (accepts: KubernetesWorkload)"
+    ) in message
+    assert (
+        f"Target {_APPLICATION}/Deployment/email of fault '{_TWO_TARGET_FAULT}' (position 2): "
+        "the fault does not accept kind 'Deployment' (accepts: KubernetesService)"
+    ) in message
+
+
+def test_get_rejects_too_few_targets_for_a_fault_with_several(
+    repository: ITBenchRepository, two_target_library: ITBenchScenarioLibrary
+) -> None:
+    _write_targeted(repository, _target("Deployment", "email"), fault=_TWO_TARGET_FAULT)
+
+    message = _problems(two_target_library)
+
+    assert (
+        f"Fault '{_TWO_TARGET_FAULT}' takes 2 target(s) (KubernetesWorkload, KubernetesService, in this order), "
+        "but the injection has 1"
+    ) in message
+    assert "does not accept kind" not in message
 
 
 def test_get_reports_unknown_references_before_it_checks_the_targets(
@@ -413,6 +517,10 @@ def _namespace(repository: ITBenchRepository, application: str = _APPLICATION) -
 
 def _resolved(namespace: str) -> dict[str, Any]:
     return {"apiVersion": "apps/v1", "kind": "Deployment", "name": "email", "namespace": namespace}
+
+
+def _resolved_secret(namespace: str) -> dict[str, Any]:
+    return {"apiVersion": "v1", "kind": "Secret", "name": "valkey-credentials", "namespace": namespace}
 
 
 def _scenario_with(
@@ -576,14 +684,14 @@ def test_fault_groups_hand_ansible_the_file_with_its_targets_resolved(
             "injection_group": 0,
             "injection_tasks": [
                 {"id": _FAULT, "targets": [{"kubernetes": _resolved(_namespace(repository))}]},
-                {"id": _OTHER_FAULT},
+                {"id": _OTHER_FAULT, "targets": [{"kubernetes": _resolved_secret(_namespace(repository))}]},
             ],
             "pre_injection_tasks": [{"id": "pause-execution", "seconds": 5}],
             "post_injection_tasks": [{"id": "delete-workload-pods", "workload": _WORKLOAD}],
         },
         {
             "injection_group": 1,
-            "injection_tasks": [{"id": _FAULT}],
+            "injection_tasks": [{"id": _FAULT, "targets": [{"kubernetes": _resolved(_namespace(repository))}]}],
             "pre_injection_tasks": [],
             "post_injection_tasks": [],
         },
@@ -611,7 +719,20 @@ def test_add_writes_the_next_scenario(repository: ITBenchRepository, library: IT
         environment=Environment(
             applications=[Application(id=_APPLICATION)], domains=[ITBenchDomain.SiteReliabilityEngineering]
         ),
-        faults=[Fault(injections=[FaultInjection(id=_FAULT)])],
+        faults=[
+            Fault(
+                injections=[
+                    FaultInjection(
+                        id=_FAULT,
+                        targets=[
+                            FaultTarget(
+                                application=_APPLICATION, kubernetes=KubernetesTarget(kind="Deployment", name="email")
+                            )
+                        ],
+                    )
+                ]
+            )
+        ],
     )
 
     scenario = library.add(entry)
@@ -622,7 +743,7 @@ def test_add_writes_the_next_scenario(repository: ITBenchRepository, library: IT
     assert text.startswith("# yaml-language-server: $schema=../../../schemas/json/library/scenario.json\n---\n")
     assert yaml.safe_load(text) == {
         "environment": {"applications": [{"id": _APPLICATION}], "domains": ["sre"]},
-        "faults": [{"injections": [{"id": _FAULT, "targets": []}]}],
+        "faults": [{"injections": [{"id": _FAULT, "targets": [_TARGET]}]}],
     }
     assert library.get(5).fault_ids == [_FAULT]
 

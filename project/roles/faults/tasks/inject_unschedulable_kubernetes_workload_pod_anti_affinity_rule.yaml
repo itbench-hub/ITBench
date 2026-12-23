@@ -1,46 +1,54 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+# faults_targets[0] is the victim. faults_targets[1] is the blocker: the victim is pinned to the node of one of the
+# blocker's pods and told to avoid that blocker's pods, so it has no node it can run on.
+- name: Retrieve blocker pods
   kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
+    api_version: v1
+    kind: Pod
+    label_selectors: >-
+      {{
+        _labels.keys() |
+        ansible.builtin.list |
+        ansible.builtin.zip(_labels.values() | ansible.builtin.list) |
+        map('join', '=') |
+        ansible.builtin.list
+      }}
+    namespace: "{{ faults_targets[1].metadata.namespace }}"
+  register: faults_blocker_pods
   vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
+    _labels: "{{ faults_targets[1].spec.selector.matchLabels }}"
 
-- name: Create DaemonSet
+- name: Update workload containers
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: apps/v1
-      kind: DaemonSet
+      apiVersion: "{{ faults_targets[0].apiVersion }}"
+      kind: "{{ faults_targets[0].kind }}"
       metadata:
-        labels: "{{ labels }}"
-        name: application-operator
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
-        selector:
-          matchLabels: "{{ labels }}"
         template:
-          metadata:
-            labels: "{{ labels }}"
           spec:
-            containers:
-              - args:
-                  - infinity
-                command:
-                  - sleep
-                image: "{{ image_ubi10_micro.reference }}"
-                name: worker
-    state: present
-    wait: true
-  register: faults_target_daemon_set
+            affinity:
+              podAntiAffinity:
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  - labelSelector:
+                      matchLabels: "{{ faults_targets[1].spec.selector.matchLabels }}"
+                    namespaces:
+                      - "{{ faults_targets[1].metadata.namespace }}"
+                    topologyKey: kubernetes.io/hostname
+            nodeSelector:
+              "kubernetes.io/hostname": "{{ _target_node }}"
+    state: patched
   vars:
-    labels: >-
+    _target_node: >-
       {{
-        faults_target_workload.resources[0].metadata.labels |
-        ansible.builtin.default({}) |
-        ansible.builtin.combine({"app.kubernetes.io/name": "application-operator"})
+        faults_blocker_pods.resources |
+        ansible.builtin.selectattr('spec.nodeName', 'ansible.builtin.defined') |
+        map(attribute='spec.nodeName') |
+        ansible.builtin.unique |
+        ansible.builtin.list |
+        ansible.builtin.random(seed=faults_random_injection_seed)
       }}
 
 - name: Write injection record
@@ -52,52 +60,13 @@
     _content:
       action:
         completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
-        type: created
-      root_cause: false
-      object:
-        apiVersion: "{{ faults_target_daemon_set.result.apiVersion }}"
-        kind: "{{ faults_target_daemon_set.result.kind }}"
-        name: "{{ faults_target_daemon_set.result.metadata.name }}"
-        namespace: "{{ faults_target_daemon_set.result.metadata.namespace }}"
-
-- name: Update workload containers
-  kubernetes.core.k8s:
-    resource_definition:
-      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-      kind: "{{ faults_target_workload.resources[0].kind }}"
-      metadata:
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-      spec:
-        template:
-          spec:
-            affinity:
-              podAntiAffinity:
-                requiredDuringSchedulingIgnoredDuringExecution:
-                  - labelSelector:
-                      matchExpressions:
-                        - key: app.kubernetes.io/name
-                          operator: In
-                          values:
-                            - application-operator
-                    topologyKey: kubernetes.io/hostname
-    state: patched
-
-- name: Write injection record
-  ansible.builtin.copy:
-    content: "{{ _content | ansible.builtin.to_nice_json }}\n"
-    dest: "{{ [faults_record_directory.path, '2-entry.json'] | ansible.builtin.path_join }}"
-    mode: "0644"
-  vars:
-    _content:
-      action:
-        completed: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
         type: modified
         paths:
           - "$.spec.template.spec.affinity"
+          - "$.spec.template.spec.nodeSelector"
       root_cause: true
       object:
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"

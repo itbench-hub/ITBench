@@ -91,15 +91,15 @@ def create_fault_command() -> None:
         )
     )
 
-    selected_kinds = ask(
-        questionary.checkbox(
-            "Select target kind(s):",
-            choices=list(_KIND_TO_MODEL),
-            validate=lambda choices: True if len(choices) > 0 else "At least one target kind must be selected.",
+    console.print("\n[dim]Targets are ordered.[/dim]")
+    target_refs: list[TargetReference] = []
+    while True:
+        kind = ask(
+            questionary.select(f"Target {len(target_refs) + 1} kind:", choices=list(_KIND_TO_MODEL)),
         )
-    )
-
-    target_refs: list[TargetReference] = [TargetReference(kubernetes=_KIND_TO_MODEL[k]) for k in selected_kinds]
+        target_refs.append(TargetReference(kubernetes=_KIND_TO_MODEL[kind]))
+        if not ask(questionary.confirm("Add another target?", default=False)):
+            break
 
     fault = ITBenchLibraryFaultEntry(
         name=name,

@@ -81,9 +81,10 @@ def test_generate_waiters_documentation_content(docs_dir: Path) -> None:
 def test_generate_scenarios_documentation_with_scenarios(library_root: Path, docs_dir: Path) -> None:
     scenario_dir = library_root / "library" / "scenarios" / "1"
     scenario_dir.mkdir(parents=True)
+    target = {"application": "opentelemetry-demo", "kubernetes": {"kind": "Deployment", "name": "email"}}
     scenario = {
         "environment": {"applications": [{"id": "opentelemetry-demo"}]},
-        "faults": [{"injections": [{"id": "scaled-to-zero-kubernetes-workload"}]}],
+        "faults": [{"injections": [{"id": "scaled-to-zero-kubernetes-workload", "targets": [target]}]}],
     }
     (scenario_dir / "scenario.yaml").write_text(yaml.dump(scenario), encoding="utf-8")
 

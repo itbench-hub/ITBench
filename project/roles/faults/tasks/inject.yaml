@@ -1,9 +1,4 @@
 ---
-- name: Create starting timestamp
-  ansible.builtin.set_fact:
-    faults_start: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
-  no_log: true
-
 - name: Create randomizer seed for injections
   ansible.builtin.set_fact:
     faults_random_injection_seed: "{{ now(utc=true).timestamp() | ansible.builtin.int }}"
@@ -11,50 +6,36 @@
   when:
     - faults_random_injection_seed is ansible.builtin.undefined
 
-- name: Create temporary directory for the injection record
-  ansible.builtin.tempfile:
-    prefix: injections-
-    state: directory
-  register: faults_root_directory
+- name: Retrieve injection targets
+  kubernetes.core.k8s_info:
+    api_version: "{{ target.apiVersion }}"
+    kind: "{{ target.kind }}"
+    name: "{{ target.name }}"
+    namespace: "{{ target.namespace | ansible.builtin.default(omit) }}"
+  loop: >-
+    {{
+      faults_injection_task.targets |
+      ansible.builtin.default([]) |
+      map(attribute='kubernetes')
+    }}
+  loop_control:
+    label: "{{ target.kind }}/{{ target.name }}"
+    loop_var: target
+  register: faults_kubernetes_targets
 
-- name: Execute fault injections
-  block:
-    - name: Include injection tasks
-      ansible.builtin.include_tasks:
-        apply:
-          tags:
-            - inject_faults
-        file: execute_injection.yaml
-      loop: "{{ faults_injection_tasks }}"
-      loop_control:
-        index_var: injection_task_index
-        label: task/{{ injection_task.id }}
-        loop_var: injection_task
-  always:
-    - name: Create injection summary
-      ansible.builtin.copy:
-        content: "{{ _contents | ansible.builtin.to_nice_json }}"
-        dest: "{{ [faults_root_directory.path, 'summary.json'] | ansible.builtin.path_join }}"
-        mode: "0755"
-      vars:
-        _contents:
-          ended: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
-          injections:
-            count: "{{ faults_injection_tasks | ansible.builtin.length }}"
-            random:
-              seed: "{{ faults_random_injection_seed }}"
-          started: "{{ faults_start }}"
+- name: Set target resources
+  ansible.builtin.set_fact:
+    faults_targets: >-
+      {{
+        faults_kubernetes_targets.results |
+        ansible.builtin.default([]) |
+        map(attribute='resources') |
+        map('ansible.builtin.first') |
+        ansible.builtin.list
+      }}
 
-    - name: Copy injection records into localhost storage
-      ansible.builtin.copy:
-        dest: "{{ faults_localhost_storage.path }}"
-        mode: "0755"
-        src: "{{ faults_root_directory.path }}/"
-      when:
-        - faults_localhost_storage is ansible.builtin.defined
-        - faults_localhost_storage.path is ansible.builtin.defined
-
-    - name: Delete temporary directory of the injection record
-      ansible.builtin.file:
-        path: "{{ faults_root_directory.path }}"
-        state: absent
+- name: Run fault injection
+  ansible.builtin.import_tasks:
+    file: "inject_{{ _name | ansible.builtin.replace('-', '_') }}.yaml"
+  vars:
+    _name: "{{ faults_injection_task.id | ansible.builtin.default('noop') }}"

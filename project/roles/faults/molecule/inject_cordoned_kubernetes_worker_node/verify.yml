@@ -49,14 +49,57 @@
         fail_msg: Workload successfully deployed new pod. Fault injection failed.
         success_msg: Workload's new pod was not successfully deployed.
 
+    # The extra replica cannot start on the cordoned node, so its pod stays Pending with a FailedScheduling event.
+    - name: Wait for a pod that cannot be scheduled
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors:
+          - app.kubernetes.io/name=compromised-workload
+        namespace: cordoned-kubernetes-worker-node-test
+      delay: 5
+      register: faults_pods
+      retries: 60
+      until:
+        - faults_pods.resources | ansible.builtin.selectattr('status.phase', 'equalto', 'Pending') | ansible.builtin.length >= 1
+
+    - name: Wait for the scheduler to report the pod
+      kubernetes.core.k8s_info:
+        api_version: v1
+        field_selectors:
+          - reason=FailedScheduling
+        kind: Event
+        namespace: cordoned-kubernetes-worker-node-test
+      delay: 5
+      register: faults_events
+      retries: 60
+      until:
+        - faults_events.resources | ansible.builtin.length >= 1
+
+    - name: Find entry files
+      ansible.builtin.find:
+        paths: "{{ _directory }}"
+        patterns: "*-entry.json"
+      register: faults_entry_files
+      vars:
+        _directory: /tmp/molecule-inject-cordoned-kubernetes-worker-node
+
+    - name: Validate that entry files are contiguous from 1
+      ansible.builtin.assert:
+        that:
+          - faults_entry_files.files | ansible.builtin.length == 3
+          - >-
+            faults_entry_files.files |
+            ansible.builtin.map(attribute='path') |
+            ansible.builtin.map('ansible.builtin.basename') |
+            ansible.builtin.sort == ['1-entry.json', '2-entry.json', '3-entry.json']
+        fail_msg: Entry files are not contiguous from 1.
+        success_msg: Entry files are contiguous from 1.
+
     # The node is cluster-scoped, so its object has no namespace, and it is not a root cause: the workload is.
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - '_metadata.fault == {"group": 0, "id": "cordoned-kubernetes-worker-node", "index": 0}'
-          - '_metadata.targets == [{"kubernetes": _deployment}]'
-          - _started.status == "started"
-          - _ended.status == "completed"
           - _node_selector_entry.action.type == "modified"
           - _node_selector_entry.action.paths == ["$.spec.template.spec.nodeSelector"]
           - _node_selector_entry.root_cause
@@ -78,13 +121,10 @@
           kind: Deployment
           name: compromised-workload
           namespace: cordoned-kubernetes-worker-node-test
-        _directory: /tmp/molecule-inject-cordoned-kubernetes-worker-node/0-cordoned-kubernetes-worker-node
-        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
-        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _directory: /tmp/molecule-inject-cordoned-kubernetes-worker-node
         _node:
           apiVersion: v1
           kind: Node
           name: "{{ faults_cordoned_node[0].metadata.name }}"
         _node_selector_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
         _replicas_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/3-entry.json') | ansible.builtin.from_json }}"
-        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

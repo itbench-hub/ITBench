@@ -1,22 +1,13 @@
 ---
-- name: Retrieve {{ _namespace.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _namespace.apiVersion }}"
-    kind: "{{ _namespace.kind }}"
-    name: "{{ _namespace.name }}"
-  register: faults_target_namespace
-  vars:
-    _namespace: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Update namespace labels
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_target_namespace.resources[0].apiVersion }}"
-      kind: "{{ faults_target_namespace.resources[0].kind }}"
+      apiVersion: "{{ faults_targets[0].apiVersion }}"
+      kind: "{{ faults_targets[0].kind }}"
       metadata:
         labels:
           "istio.io/dataplane-mode": none
-        name: "{{ faults_target_namespace.resources[0].metadata.name }}"
+        name: "{{ faults_targets[0].metadata.name }}"
     state: patched
 
 - name: Write injection record
@@ -33,6 +24,6 @@
           - "$.metadata.labels['istio.io/dataplane-mode']"
       root_cause: true
       object:
-        apiVersion: "{{ faults_target_namespace.resources[0].apiVersion }}"
-        kind: "{{ faults_target_namespace.resources[0].kind }}"
-        name: "{{ faults_target_namespace.resources[0].metadata.name }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"

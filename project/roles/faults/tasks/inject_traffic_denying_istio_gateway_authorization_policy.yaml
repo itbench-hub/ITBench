@@ -1,14 +1,4 @@
 ---
-- name: Retrieve {{ _gateway.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _gateway.apiVersion }}"
-    kind: "{{ _gateway.kind }}"
-    name: "{{ _gateway.name }}"
-    namespace: "{{ _gateway.namespace }}"
-  register: faults_target_gateway
-  vars:
-    _gateway: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Create authorization policy for gateway
   kubernetes.core.k8s:
     resource_definition:
@@ -16,8 +6,8 @@
       kind: AuthorizationPolicy
       metadata:
         labels: "{{ labels }}"
-        name: "{{ faults_target_gateway.resources[0].metadata.name }}-policy"
-        namespace: "{{ faults_target_gateway.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.name }}-policy"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         action: DENY
         rules:
@@ -34,15 +24,15 @@
         targetRef:
           group: gateway.networking.k8s.io
           kind: Gateway
-          name: "{{ faults_target_gateway.resources[0].metadata.name }}"
+          name: "{{ faults_targets[0].metadata.name }}"
     state: present
   register: faults_target_authorization_policy
   vars:
     labels: >-
       {{
-        faults_target_gateway.resources[0].metadata.labels |
+        faults_targets[0].metadata.labels |
         ansible.builtin.default({}) |
-        ansible.builtin.combine({"app.kubernetes.io/name": faults_target_gateway.resources[0].metadata.name ~ "-policy"})
+        ansible.builtin.combine({"app.kubernetes.io/name": faults_targets[0].metadata.name ~ "-policy"})
       }}
 
 - name: Write injection record

@@ -11,6 +11,7 @@ from click.testing import CliRunner
 from itbench.cli.commands.list.scenarios import list_scenarios
 
 _FAULT = "scaled-to-zero-kubernetes-workload"
+_TARGET = {"application": "opentelemetry-demo", "kubernetes": {"kind": "Deployment", "name": "email"}}
 
 
 def _write_scenario(library_root: Path, name: str, data: dict | None, raw: str | None = None) -> None:
@@ -35,7 +36,7 @@ def test_list_scenarios_shows_entries(library_root: Path) -> None:
         "1",
         {
             "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
-            "faults": [{"injections": [{"id": _FAULT}]}],
+            "faults": [{"injections": [{"id": _FAULT, "targets": [_TARGET]}]}],
         },
     )
 
@@ -91,7 +92,7 @@ def test_list_scenarios_json_output(library_root: Path) -> None:
         "7",
         {
             "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
-            "faults": [{"injections": [{"id": _FAULT}]}],
+            "faults": [{"injections": [{"id": _FAULT, "targets": [_TARGET]}]}],
         },
     )
 

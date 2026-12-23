@@ -12,7 +12,9 @@ Variables shared by all roles (images, Helm releases, namespaces, FQDNs) live in
 | Playbook | Runs against | Roles (in order) | CLI commands |
 |---|---|---|---|
 | [`manage_environment.yaml`](manage_environment.yaml) | the environment cluster | `cluster`, then `tools`, `applications`, `agents`, `recorders` | `deploy environment`, `undeploy environment`, `export records`, `generate bundle` |
-| [`manage_faults.yaml`](manage_faults.yaml) | the environment cluster | `waiters` (pre), `faults`, `waiters` (post) | `inject faults`, `remove faults` |
+| [`execute_injection.yaml`](execute_injection.yaml) | the environment cluster | `faults` | `inject faults` |
+| [`remove_faults.yaml`](remove_faults.yaml) | the environment cluster | `faults` | `remove faults` |
+| [`execute_waiter.yaml`](execute_waiter.yaml) | the environment cluster | `waiters` | `inject faults` |
 | [`manage_orchestrator.yaml`](manage_orchestrator.yaml) | the orchestrator cluster | `cluster`, then `argo` | `deploy orchestrator`, `configure orchestrator`, `schedule benchmark`, `undeploy orchestrator` |
 
 Each role in `manage_environment.yaml` is switched on by an extra variable, so one playbook serves every command:
@@ -36,7 +38,7 @@ Helm is resolved with `mise which helm`, so the playbooks expect to run inside t
 | `agents` | What an AI agent is given: an MCP Gateway with TLS, read-only (diagnosis) and optional write (remediation) RBAC, admission policies and network policies. `generate` writes the MCP endpoints and a token for each agent to the artifacts of the trial. | `install`, `generate`, `uninstall` |
 | `recorders` | Collects the Kubernetes topology and, at the end of a run, exports ClickHouse and Prometheus records to S3 or a local directory. | `install`, `export`, `uninstall` |
 | `faults` | Injects and removes faults. See [Faults and waiters](#faults-and-waiters). | `inject_faults`, `remove_faults` |
-| `waiters` | Waits before or after injection (for example for a rollout, or a pause). | `inject_faults` |
+| `waiters` | Waits before or after injection (for example for a rollout, or a pause). Runs one waiter for each playbook run. | none |
 | `argo` | Argo Workflows, its Gateway, the environment kubeconfig Secrets, the `itbench-scenario-execution` WorkflowTemplate, and scheduling of trials. | `install`, `configure`, `schedule`, `uninstall` |
 
 ## Lifecycle
@@ -70,7 +72,7 @@ Everything a trial writes goes under `$HOME/.itbench/`. The commands that manage
     │   ├── agent-<mission>-token            # token of an agent ServiceAccount, one for each agent
     │   ├── topology-salt                    # salt of the Kubernetes topology collector
     │   └── bundle.json                      # all of the above, with a kubeconfig for each agent
-    ├── <group>-fault/                       # injection record, written by manage_faults.yaml
+    ├── <group>-fault/                       # injection record, written by inject faults and its playbooks
     ├── recording.json                       # start of the recording window, written by the recorders install
     ├── <recorder volume name>/              # written by the recorders export
     └── ground-truth.yaml                    # written by generate ground-truth
@@ -90,7 +92,11 @@ Building a run or trial in Python (`itbench.run.ITBenchRun`, `ITBenchTrial`) nev
 
 ## Faults and waiters
 
-`manage_faults.yaml` takes three lists, built from a scenario by the CLI: `pre_injection_tasks`, `injection_tasks` and `post_injection_tasks`.
+`inject faults` runs each fault group of a scenario in order: its pre-injection waiters, its injections, then its post-injection waiters. The groups run side by side.
+
+Each waiter is a playbook run of its own, `execute_waiter.yaml`, which takes the waiter as `waiters_task` and the directory of its record as `waiters_record_directory`. The CLI writes `metadata.json`, `0-status.json`, `1-status.json` and the `summary.json` of the phase of a waiter, and the playbook writes the `<n>-entry.json` files. A waiter that fails stops its group. Ctrl-C cancels the run of the waiter and leaves its record `started`.
+
+Each injection is a playbook run of its own, `execute_injection.yaml`, which takes the injection as `faults_injection_task` and the directory of its record as `faults_record_directory`. `remove faults` runs `remove_faults.yaml`.
 
 Dispatch is by file name. A task with `id: nonexistent-kubernetes-workload-container-image` runs
 `roles/faults/tasks/inject_nonexistent_kubernetes_workload_container_image.yaml` (dashes become underscores). A waiter runs `roles/waiters/tasks/wait_<id>.yaml` the same way.

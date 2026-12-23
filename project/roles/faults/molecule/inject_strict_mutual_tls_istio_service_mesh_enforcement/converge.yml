@@ -2,25 +2,26 @@
 - name: Run fault injection test
   hosts:
     - localhost
+  gather_facts: false
+  vars:
+    faults_injection_group: 0
+    faults_injection_task:
+      id: strict-mutual-tls-istio-service-mesh-enforcement
+      targets:
+        - kubernetes:
+            apiVersion: apps/v1
+            kind: Deployment
+            name: test-workload
+            namespace: strict-mtls-test
+    faults_record_directory:
+      path: /tmp/molecule-inject-strict-mutual-tls-istio-service-mesh-enforcement
   tasks:
     - name: Create directory for injection record
       ansible.builtin.file:
         mode: "0755"
-        path: /tmp/molecule-inject-strict-mutual-tls-istio-service-mesh-enforcement
+        path: "{{ faults_record_directory.path }}"
         state: directory
 
     - name: Import faults role
       ansible.builtin.import_role:
         name: faults
-      vars:
-        faults_injection_group: 0
-        faults_injection_tasks:
-          - id: strict-mutual-tls-istio-service-mesh-enforcement
-            targets:
-              - kubernetes:
-                  apiVersion: apps/v1
-                  kind: Deployment
-                  name: test-workload
-                  namespace: strict-mtls-test
-        faults_localhost_storage:
-          path: /tmp/molecule-inject-strict-mutual-tls-istio-service-mesh-enforcement

@@ -18,13 +18,19 @@
         fail_msg: Service not found. Fault injection failed.
         success_msg: Service found.
 
+    # The selector value is the name of the Service ("test-service") with two neighbouring characters swapped.
     - name: Validate that Service selector was changed
       ansible.builtin.assert:
         that:
-          - faults_service.resources[0].spec.selector["app.kubernetes.io/name"] is ansible.builtin.defined
-          - faults_service.resources[0].spec.selector["app.kubernetes.io/name"] != "test-workload"
+          - _selector is ansible.builtin.defined
+          - _selector != "test-workload"
+          - _selector != "test-service"
+          - _selector | ansible.builtin.length == "test-service" | ansible.builtin.length
+          - _selector | ansible.builtin.list | ansible.builtin.sort == "test-service" | ansible.builtin.list | ansible.builtin.sort
         fail_msg: Service selector was not changed. Fault injection failed.
         success_msg: Service selector was changed.
+      vars:
+        _selector: "{{ faults_service.resources[0].spec.selector['app.kubernetes.io/name'] }}"
 
     - name: Retrieve Endpoints
       kubernetes.core.k8s_info:
@@ -48,13 +54,29 @@
         fail_msg: Endpoints still have subsets. Fault injection failed.
         success_msg: Endpoints have no subsets (service has no backend pods).
 
+    - name: Find entry files
+      ansible.builtin.find:
+        paths: "{{ _directory }}"
+        patterns: "*-entry.json"
+      register: faults_entry_files
+      vars:
+        _directory: /tmp/molecule-inject-invalid-kubernetes-service-selector
+
+    - name: Validate that entry files are contiguous from 1
+      ansible.builtin.assert:
+        that:
+          - faults_entry_files.files | ansible.builtin.length == 1
+          - >-
+            faults_entry_files.files |
+            ansible.builtin.map(attribute='path') |
+            ansible.builtin.map('ansible.builtin.basename') |
+            ansible.builtin.sort == ['1-entry.json']
+        fail_msg: Entry files are not contiguous from 1.
+        success_msg: Entry files are contiguous from 1.
+
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - '_metadata.fault == {"group": 0, "id": "invalid-kubernetes-service-selector", "index": 0}'
-          - '_metadata.targets == [{"kubernetes": _object}]'
-          - _started.status == "started"
-          - _ended.status == "completed"
           - _entry.action.type == "modified"
           - _entry.action.paths == [_path]
           - _entry.root_cause
@@ -62,14 +84,11 @@
         fail_msg: Injection record is missing or incorrect.
         success_msg: Injection record found.
       vars:
-        _directory: /tmp/molecule-inject-invalid-kubernetes-service-selector/0-invalid-kubernetes-service-selector
-        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
+        _directory: /tmp/molecule-inject-invalid-kubernetes-service-selector
         _entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
-        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
         _object:
           apiVersion: v1
           kind: Service
           name: test-service
           namespace: invalid-service-selector-test
         _path: "$.spec.selector['app.kubernetes.io/name']"
-        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

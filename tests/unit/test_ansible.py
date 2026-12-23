@@ -20,6 +20,7 @@ from itbench.ansible import (
     AnsibleRunnerInvocation,
     AnsibleRunnerInvocationError,
     AnsibleRunnerOrchestratorInvocation,
+    AnsibleRunnerStatus,
     AnsibleRunnerTrialInvocation,
     AnsibleVault,
     AnsibleVaultError,
@@ -32,9 +33,10 @@ from itbench.run import ITBenchRun
 from itbench.workspace import ITBenchWorkspace, workspace
 
 
-def _result(rc: int = 0, output: str = "") -> MagicMock:
+def _result(rc: int = 0, output: str = "", status: str | None = None) -> MagicMock:
     result = MagicMock()
     result.rc = rc
+    result.status = status or ("successful" if rc == 0 else "failed")
     result.stdout.read.return_value = output
     return result
 
@@ -298,6 +300,50 @@ def test_run_returns_the_result_on_success(runner: AnsibleRunner) -> None:
 def test_run_raises_on_a_non_zero_return_code(runner: AnsibleRunner) -> None:
     with patch("ansible_runner.run", return_value=_result(rc=2)), pytest.raises(RuntimeError, match=r"my\.yaml"):
         runner.orchestrator_invocation("my.yaml").run()
+
+
+@pytest.mark.parametrize(
+    ("rc", "status", "expected"),
+    [
+        (2, "failed", AnsibleRunnerStatus.Failed),
+        (4, "failed", AnsibleRunnerStatus.Failed),
+        (254, "canceled", AnsibleRunnerStatus.Canceled),
+        (254, "timeout", AnsibleRunnerStatus.Timeout),
+    ],
+)
+def test_the_playbook_error_carries_the_status_of_the_runner(
+    runner: AnsibleRunner, rc: int, status: str, expected: AnsibleRunnerStatus
+) -> None:
+    with (
+        patch("ansible_runner.run", return_value=_result(rc=rc, status=status)),
+        pytest.raises(AnsibleRunnerInvocationError) as excinfo,
+    ):
+        runner.orchestrator_invocation("my.yaml").run()
+
+    assert excinfo.value.status is expected
+    assert excinfo.value.rc == rc
+    assert status in str(excinfo.value)
+
+
+def test_the_playbook_error_defaults_to_the_failed_status(tmp_path: Path) -> None:
+    assert AnsibleRunnerInvocationError("my.yaml", 2, tmp_path).status is AnsibleRunnerStatus.Failed
+
+
+def test_run_passes_the_cancel_callback_to_ansible_runner(runner: AnsibleRunner) -> None:
+    def callback() -> bool:
+        return False
+
+    with patch("ansible_runner.run", return_value=_result()) as mock_run:
+        runner.orchestrator_invocation("my.yaml").run(cancel_callback=callback)
+
+    assert mock_run.call_args.kwargs["cancel_callback"] is callback
+
+
+def test_run_without_a_cancel_callback_leaves_the_signal_handling_to_ansible_runner(runner: AnsibleRunner) -> None:
+    with patch("ansible_runner.run", return_value=_result()) as mock_run:
+        runner.orchestrator_invocation("my.yaml").run()
+
+    assert mock_run.call_args.kwargs["cancel_callback"] is None
 
 
 def test_the_playbook_error_carries_the_captured_output(runner: AnsibleRunner) -> None:

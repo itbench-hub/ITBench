@@ -1,22 +1,37 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
+- name: Retrieve storage classes
   kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
+    api_version: storage.k8s.io/v1
+    kind: StorageClass
+  register: faults_storage_classes
 
 - name: Inject fault
   vars:
+    _mutated_storage_class: "{{ _target_storage_class | swap_adjacent_characters(faults_random_injection_seed) }}"
+    _storage_class_names: "{{ faults_storage_classes.resources | map(attribute='metadata.name') | ansible.builtin.list }}"
     _target_container: >-
       {{
-        faults_target_workload.resources[0].spec.template.spec.containers |
+        faults_targets[0].spec.template.spec.containers |
         ansible.builtin.random(seed=faults_random_injection_seed)
       }}
+    _target_storage_class: >-
+      {{
+        (
+          faults_storage_classes.resources |
+          ansible.builtin.random(seed=faults_random_injection_seed)
+        ).metadata.name |
+        ansible.builtin.default("standard")
+      }}
   block:
+    - name: Check that the mutated storage class does not exist
+      kubernetes.core.k8s_info:
+        api_version: storage.k8s.io/v1
+        kind: StorageClass
+        name: "{{ _mutated_storage_class }}"
+      register: faults_non_existent_storage_classes
+      failed_when:
+        - faults_non_existent_storage_classes.resources | ansible.builtin.length > 0
+
     - name: Create PersistentVolumeClaim
       kubernetes.core.k8s:
         resource_definition:
@@ -25,19 +40,19 @@
           metadata:
             labels: >-
               {{
-                faults_target_workload.resources[0].metadata.labels |
+                faults_targets[0].metadata.labels |
                 ansible.builtin.default({}) |
-                ansible.builtin.combine({"app.kubernetes.io/name": faults_target_workload.resources[0].metadata.name ~ "-data-storage"})
+                ansible.builtin.combine({"app.kubernetes.io/name": faults_targets[0].metadata.name ~ "-data-storage"})
               }}
-            name: "{{ faults_target_workload.resources[0].metadata.name }}-data-storage"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            name: "{{ faults_targets[0].metadata.name }}-data-storage"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
           spec:
             accessModes:
               - ReadWriteOnce
             resources:
               requests:
                 storage: 25Mi
-            storageClassName: aws-gp2
+            storageClassName: "{{ _mutated_storage_class }}"
         state: present
       register: faults_target_persistent_volume_claim
 
@@ -62,11 +77,11 @@
     - name: Update workload containers
       kubernetes.core.k8s:
         resource_definition:
-          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-          kind: "{{ faults_target_workload.resources[0].kind }}"
+          apiVersion: "{{ faults_targets[0].apiVersion }}"
+          kind: "{{ faults_targets[0].kind }}"
           metadata:
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
           spec:
             template:
               spec:
@@ -80,7 +95,7 @@
                 volumes:
                   - name: database
                     persistentVolumeClaim:
-                      claimName: "{{ faults_target_workload.resources[0].metadata.name }}-data-storage"
+                      claimName: "{{ faults_targets[0].metadata.name }}-data-storage"
         state: patched
 
     - name: Write injection record
@@ -99,7 +114,7 @@
               - "$.spec.template.spec.volumes"
           root_cause: false
           object:
-            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-            kind: "{{ faults_target_workload.resources[0].kind }}"
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            apiVersion: "{{ faults_targets[0].apiVersion }}"
+            kind: "{{ faults_targets[0].kind }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"

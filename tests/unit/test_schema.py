@@ -7,7 +7,9 @@ from typing import Any
 
 from itbench.library.fault import fault_library
 from itbench.library.waiter import waiter_collection
-from itbench.models.entries.fault import ITBenchLibraryFaultEntry, TargetReference
+from itbench.models.entries.fault import ITBenchLibraryFaultEntry, Tags, TargetReference
+from itbench.models.entries.platform import ITBenchPlatform
+from itbench.models.kubernetes import KubernetesObjectKind
 from itbench.repository import ITBenchRepository
 from itbench.schema import ITBenchSchemas
 
@@ -98,6 +100,26 @@ def test_fault_schema_constrains_the_kubernetes_enum(tmp_path: Path) -> None:
     data = _read(tmp_path / "schemas" / "json" / "library" / "faults" / f"{slug}.json")
     enum = data["$defs"][TargetReference.__name__]["properties"]["kubernetes"]["enum"]
     assert enum == [t.kubernetes for t in fault.targets]
+
+
+def test_fault_schema_lists_each_kubernetes_kind_once(tmp_path: Path) -> None:
+    fault = ITBenchLibraryFaultEntry(
+        name="Two Workloads Fault",
+        description="d",
+        expectation="e",
+        platform=ITBenchPlatform.Kubernetes,
+        tags=[Tags.Deployment],
+        targets=[
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload),
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload),
+        ],
+    )
+
+    _schemas(tmp_path, {fault.id: fault}).generate()
+
+    data = _read(tmp_path / "schemas" / "json" / "library" / "faults" / f"{fault.id}.json")
+    assert data["$defs"][TargetReference.__name__]["properties"]["kubernetes"]["enum"] == ["KubernetesWorkload"]
+    assert "uniqueItems" not in data["properties"]["targets"]
 
 
 def test_fault_schema_merges_the_kubernetes_definitions(tmp_path: Path) -> None:

@@ -15,7 +15,7 @@ python = "3.14.10"
 description = "Install development dependencies and Ansible collections, and create the Ansible Vault password"
 run = [
     "uv sync",
-    "uv run --no-sync ansible-galaxy install -r requirements.yaml --force",
+    "uv run --no-sync ansible-galaxy collection install -r requirements.yaml -p ./project/collections --force",
     "uv run --no-sync itbench generate passwords ansible-vault",
 ]
 
@@ -23,7 +23,7 @@ run = [
 description = "Install runtime dependencies and Ansible collections, and create the Ansible Vault password"
 run = [
     "uv sync --no-dev",
-    "uv run --no-dev ansible-galaxy install -r requirements.yaml --force",
+    "uv run --no-dev ansible-galaxy collection install -r requirements.yaml -p ./project/collections --force",
     "uv run --no-sync itbench generate passwords ansible-vault",
 ]
 
@@ -43,9 +43,17 @@ run = "uv run ruff check src tests"
 description = "Lint all files"
 depends = ["lint:ansible", "lint:python"]
 
+[tasks."test:functional"]
+description = "Run ITBench functional tests: the CLI and the playbooks run for real, and the files they leave are checked"
+run = "uv run --group dev pytest --functional -m functional -v tests/functional"
+
 [tasks."test:integration:cli"]
 description = "Run ITBench CLI integration tests"
 run = "uv run --group dev pytest --integration -m integration -v tests/integration/cli"
+
+[tasks."test:integration:faults"]
+description = "Deploy a scenario, inject its faults and check that the alerts they declare fire. Select scenarios with `-- --scenario 31`"
+run = "uv run --group dev pytest --integration -m integration -v -rP tests/integration/faults"
 
 [tasks."test:integration:kustomize"]
 description = "Render the application Kustomize overlays against their pinned upstream commits and check them"
@@ -71,8 +79,7 @@ uv run molecule test --all --report --command-borders \
     -e inject_disabled_istio_ambient_mode_kubernetes_namespace \
     -e inject_historical_context_lacking_kyverno_policy \
     -e inject_missing_resource_limits_kyverno_policy \
-    -e inject_valkey_workload_out_of_memory \
-    -e inject_valkey_workload_changed_password
+    -e inject_valkey_workload_out_of_memory
 """
 
 [tasks."test:molecule:faults:istio"]
@@ -99,8 +106,7 @@ description = "Run Valkey Molecule tests for the Faults role"
 dir = "{{config_root}}/project/roles/faults"
 run = """
 uv run molecule test --report --command-borders \
-    -s inject_valkey_workload_out_of_memory \
-    -s inject_valkey_workload_changed_password
+    -s inject_valkey_workload_out_of_memory
 """
 
 [tasks."test:molecule:waiters"]

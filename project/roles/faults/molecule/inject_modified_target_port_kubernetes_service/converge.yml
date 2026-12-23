@@ -2,25 +2,26 @@
 - name: Run fault injection test
   hosts:
     - localhost
+  gather_facts: false
+  vars:
+    faults_injection_group: 0
+    faults_injection_task:
+      id: modified-target-port-kubernetes-service
+      targets:
+        - kubernetes:
+            apiVersion: v1
+            kind: Service
+            name: compromised-workload
+            namespace: modified-target-port-kubernetes-service-test
+    faults_record_directory:
+      path: /tmp/molecule-inject-modified-target-port-kubernetes-service
   tasks:
     - name: Create directory for injection record
       ansible.builtin.file:
         mode: "0755"
-        path: /tmp/molecule-inject-modified-target-port-kubernetes-service
+        path: "{{ faults_record_directory.path }}"
         state: directory
 
     - name: Import faults role
       ansible.builtin.import_role:
         name: faults
-      vars:
-        faults_injection_group: 0
-        faults_injection_tasks:
-          - id: modified-target-port-kubernetes-service
-            targets:
-              - kubernetes:
-                  apiVersion: v1
-                  kind: Service
-                  name: compromised-workload
-                  namespace: modified-target-port-kubernetes-service-test
-        faults_localhost_storage:
-          path: /tmp/molecule-inject-modified-target-port-kubernetes-service

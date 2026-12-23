@@ -1,14 +1,4 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Retrieve sandbox nodes
   kubernetes.core.k8s_info:
     api_version: v1
@@ -20,28 +10,21 @@
 - name: Update workload node selector
   kubernetes.core.k8s:
     resource_definition:
-      apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-      kind: "{{ faults_target_workload.resources[0].kind }}"
+      apiVersion: "{{ faults_targets[0].apiVersion }}"
+      kind: "{{ faults_targets[0].kind }}"
       metadata:
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         template:
           spec:
             nodeSelector:
-              "kubernetes.io/hostname": >-
-                {{
-                  _target_node.metadata.name[:insert_index] ~ "o" ~
-                  _target_node.metadata.name[insert_index:]
-                }}
+              "kubernetes.io/hostname": "{{ _mutated_node_name }}"
     state: patched
   vars:
+    _mutated_node_name: "{{ _target_node_name | swap_adjacent_characters(faults_random_injection_seed) }}"
     _target_node: "{{ faults_sandbox_nodes.resources | ansible.builtin.random(seed=faults_random_injection_seed) }}"
-    insert_index: >-
-      {{
-        (_target_node.metadata.name | ansible.builtin.length) |
-        ansible.builtin.random(start=1, seed=faults_random_injection_seed)
-      }}
+    _target_node_name: "{{ _target_node.metadata.name }}"
 
 - name: Write injection record
   ansible.builtin.copy:
@@ -57,7 +40,7 @@
           - "$.spec.template.spec.nodeSelector['kubernetes.io/hostname']"
       root_cause: true
       object:
-        apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+        apiVersion: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"

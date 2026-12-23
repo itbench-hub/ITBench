@@ -1,39 +1,36 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Inject fault
   vars:
     _target_container: >-
       {{
-        faults_target_workload.resources[0].spec.template.spec.containers |
+        faults_targets[0].spec.template.spec.containers |
         ansible.builtin.random(seed=faults_random_injection_seed)
+      }}
+    _target_image: "{{ _target_container.image }}"
+    _modified_image: >-
+      {{
+        (_target_image is ansible.builtin.search('^([a-zA-Z0-9.-]+\\.[a-zA-Z0-9.-]+|localhost)(:[0-9]+)?/')) |
+        ansible.builtin.ternary(
+          _target_image | ansible.builtin.regex_replace('^([a-zA-Z0-9.-]+|localhost)(:[0-9]+)?/', '\\1.invalid/'),
+          'docker.io.invalid/' ~ _target_image
+        )
       }}
   block:
     - name: Update workload containers
       kubernetes.core.k8s:
         resource_definition:
-          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-          kind: "{{ faults_target_workload.resources[0].kind }}"
+          apiVersion: "{{ faults_targets[0].apiVersion }}"
+          kind: "{{ faults_targets[0].kind }}"
           metadata:
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
           spec:
             template:
               spec:
                 containers:
-                  - image: quay.io/it-bench/hello-bench:1.0.0rc{{ _release_candidate }}
+                  - image: "{{  _modified_image }}"
                     name: "{{ _target_container.name }}"
         state: patched
-      vars:
-        _release_candidate: "{{ 10 | ansible.builtin.random(seed=faults_random_injection_seed) }}"
 
     - name: Write injection record
       ansible.builtin.copy:
@@ -49,7 +46,7 @@
               - "$.spec.template.spec.containers[?(@.name=='{{ _target_container.name }}')].image"
           root_cause: true
           object:
-            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-            kind: "{{ faults_target_workload.resources[0].kind }}"
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            apiVersion: "{{ faults_targets[0].apiVersion }}"
+            kind: "{{ faults_targets[0].kind }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"

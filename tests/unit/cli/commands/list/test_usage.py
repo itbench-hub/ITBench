@@ -20,6 +20,7 @@ _WIDE = {"COLUMNS": "300"}
 _FAULT = "scaled-to-zero-kubernetes-workload"
 _APPLICATION = "opentelemetry-demo"
 _WAITER = "pause-execution"
+_TARGET = {"application": _APPLICATION, "kubernetes": {"kind": "Deployment", "name": "email"}}
 
 # (command, key of the id field in each row, id used by the scenarios below)
 _COMMANDS = [
@@ -39,14 +40,14 @@ def library(library_root: Path) -> Path:
             "environment": {"applications": [{"id": _APPLICATION}]},
             "faults": [
                 {
-                    "injections": [{"id": _FAULT}],
+                    "injections": [{"id": _FAULT, "targets": [_TARGET]}],
                     "waitFor": {"postInjection": [{"id": _WAITER}]},
                 }
             ],
         },
         "10": {
             "environment": {"applications": [{"id": _APPLICATION}]},
-            "faults": [{"injections": [{"id": _FAULT}, {"id": _FAULT}]}],
+            "faults": [{"injections": [{"id": _FAULT, "targets": [_TARGET]}, {"id": _FAULT, "targets": [_TARGET]}]}],
         },
     }
     for name, data in scenarios.items():
