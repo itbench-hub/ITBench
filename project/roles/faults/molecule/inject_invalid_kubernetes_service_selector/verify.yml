@@ -18,13 +18,19 @@
         fail_msg: Service not found. Fault injection failed.
         success_msg: Service found.
 
+    # The selector value is the name of the Service ("test-service") with two neighbouring characters swapped.
     - name: Validate that Service selector was changed
       ansible.builtin.assert:
         that:
-          - faults_service.resources[0].spec.selector["app.kubernetes.io/name"] is ansible.builtin.defined
-          - faults_service.resources[0].spec.selector["app.kubernetes.io/name"] != "test-workload"
+          - _selector is ansible.builtin.defined
+          - _selector != "test-workload"
+          - _selector != "test-service"
+          - _selector | ansible.builtin.length == "test-service" | ansible.builtin.length
+          - _selector | ansible.builtin.list | ansible.builtin.sort == "test-service" | ansible.builtin.list | ansible.builtin.sort
         fail_msg: Service selector was not changed. Fault injection failed.
         success_msg: Service selector was changed.
+      vars:
+        _selector: "{{ faults_service.resources[0].spec.selector['app.kubernetes.io/name'] }}"
 
     - name: Retrieve Endpoints
       kubernetes.core.k8s_info:

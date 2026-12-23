@@ -14,9 +14,31 @@
     - name: Validate that container image was updated
       ansible.builtin.assert:
         that:
-          - faults_deployment.resources[0].spec.template.spec.containers[0].image is ansible.builtin.match("^quay[.]io/it-bench/hello-bench:1[.]0[.]0rc[0-9]$")
+          - faults_deployment.resources[0].spec.template.spec.containers[0].image is ansible.builtin.search("\\.invalid")
         fail_msg: Container image was not updated. Fault injection failed.
         success_msg: Container image was updated.
+
+    # The image cannot be pulled, so the new pod stays Pending and its container waits on the pull.
+    - name: Wait for a container that cannot pull its image
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors:
+          - app.kubernetes.io/name=compromised-workload
+        namespace: nonexistent-kubernetes-workload-container-image-test
+      delay: 5
+      register: faults_pods
+      retries: 60
+      until:
+        - faults_pods.resources | ansible.builtin.selectattr('status.phase', 'equalto', 'Pending') | ansible.builtin.length >= 1
+        - >-
+          faults_pods.resources |
+          ansible.builtin.map(attribute='status.containerStatuses', default=[]) |
+          ansible.builtin.flatten |
+          ansible.builtin.selectattr('state.waiting', 'defined') |
+          ansible.builtin.map(attribute='state.waiting.reason') |
+          ansible.builtin.select('in', ['ErrImagePull', 'ImagePullBackOff']) |
+          ansible.builtin.length >= 1
 
     - name: Find entry files
       ansible.builtin.find:

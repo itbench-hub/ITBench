@@ -44,7 +44,6 @@ COPY --chown=1001:0 project/ project/
 COPY --chown=1001:0 scenarios/ scenarios/
 COPY --chown=1001:0 library/ library/
 
-
 COPY --chown=1001:0 README.md README.md
 
 # Install itbench package into environment

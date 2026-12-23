@@ -19,19 +19,12 @@
         template:
           spec:
             nodeSelector:
-              "kubernetes.io/hostname": >-
-                {{
-                  _target_node.metadata.name[:insert_index] ~ "o" ~
-                  _target_node.metadata.name[insert_index:]
-                }}
+              "kubernetes.io/hostname": "{{ _mutated_node_name }}"
     state: patched
   vars:
+    _mutated_node_name: "{{ _target_node_name | swap_adjacent_characters(faults_random_injection_seed) }}"
     _target_node: "{{ faults_sandbox_nodes.resources | ansible.builtin.random(seed=faults_random_injection_seed) }}"
-    insert_index: >-
-      {{
-        (_target_node.metadata.name | ansible.builtin.length) |
-        ansible.builtin.random(start=1, seed=faults_random_injection_seed)
-      }}
+    _target_node_name: "{{ _target_node.metadata.name }}"
 
 - name: Write injection record
   ansible.builtin.copy:

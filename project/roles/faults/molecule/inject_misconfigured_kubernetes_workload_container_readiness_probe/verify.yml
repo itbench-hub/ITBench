@@ -18,14 +18,55 @@
         fail_msg: Readiness probe not found. Fault injection failed.
         success_msg: Readiness probe found.
 
+    # The port is 8080 moved by 1 to 10; the path is '/ready' with two neighbouring characters swapped (the swap is
+    # seeded, so the exact path is not fixed). The leading slash stays.
     - name: Validate readiness probe configuration
       ansible.builtin.assert:
         that:
-          - faults_deployment.resources[0].spec.template.spec.containers[0].readinessProbe.httpGet is ansible.builtin.defined
-          - faults_deployment.resources[0].spec.template.spec.containers[0].readinessProbe.httpGet.port == 40
-          - faults_deployment.resources[0].spec.template.spec.containers[0].readinessProbe.httpGet.path == '/ready'
+          - _probe.httpGet is ansible.builtin.defined
+          - _probe.httpGet.port != 8080
+          - (_probe.httpGet.port - 8080) | ansible.builtin.abs <= 10
+          - _probe.httpGet.path != '/ready'
+          - _probe.httpGet.path | ansible.builtin.length == 6
+          - _probe.httpGet.path[0] == '/'
+          - _probe.httpGet.path | ansible.builtin.list | ansible.builtin.sort == '/ready' | ansible.builtin.list | ansible.builtin.sort
         fail_msg: Readiness probe misconfiguration not applied. Fault injection failed.
         success_msg: Readiness probe misconfigured correctly.
+      vars:
+        _probe: "{{ faults_deployment.resources[0].spec.template.spec.containers[0].readinessProbe }}"
+
+    # Nothing listens on the probed port, so the new pod keeps running but never becomes Ready. It is not Pending.
+    - name: Wait for a running container that is not ready
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors:
+          - app.kubernetes.io/name=compromised-workload
+        namespace: misconfigured-k8s-container-readiness-probe-test
+      delay: 5
+      register: faults_pods
+      retries: 60
+      until:
+        - >-
+          faults_pods.resources |
+          ansible.builtin.map(attribute='status.containerStatuses', default=[]) |
+          ansible.builtin.flatten |
+          ansible.builtin.selectattr('state.running', 'defined') |
+          ansible.builtin.selectattr('ready', 'equalto', false) |
+          ansible.builtin.length >= 1
+
+    - name: Wait for the kubelet to report the failed readiness probe
+      kubernetes.core.k8s_info:
+        api_version: v1
+        field_selectors:
+          - reason=Unhealthy
+        kind: Event
+        namespace: misconfigured-k8s-container-readiness-probe-test
+      delay: 5
+      register: faults_events
+      retries: 60
+      until:
+        - faults_events.resources | ansible.builtin.length >= 1
 
     - name: Find entry files
       ansible.builtin.find:

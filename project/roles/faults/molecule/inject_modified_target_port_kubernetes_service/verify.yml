@@ -11,10 +11,12 @@
         namespace: modified-target-port-kubernetes-service-test
       register: faults_service
 
+    # The target port is 8080 moved by 1 to 10.
     - name: Validate that service target port was modified
       ansible.builtin.assert:
         that:
           - faults_service.resources[0].spec.ports[0].targetPort != 8080
+          - (faults_service.resources[0].spec.ports[0].targetPort - 8080) | ansible.builtin.abs <= 10
         fail_msg: Service target port was not modified. Fault injection failed.
         success_msg: Service target port was modified.
 

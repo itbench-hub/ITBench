@@ -29,7 +29,7 @@
       ansible.builtin.assert:
         that:
           - faults_low_priority_class.resources | ansible.builtin.length == 1
-          - faults_low_priority_class.resources[0].value == 1
+          - faults_low_priority_class.resources[0].value == -1
         fail_msg: Low priority PriorityClass not found. Fault injection failed.
         success_msg: Low priority PriorityClass found.
 
@@ -73,7 +73,11 @@
             faults_critical_deployment.resources[0].spec.template.spec.nodeSelector['kubernetes.io/hostname'] ==
             faults_deployment.resources[0].spec.template.spec.nodeSelector['kubernetes.io/hostname']
           - faults_critical_deployment.resources[0].spec.replicas == 2
-          - faults_critical_deployment.resources[0].spec.template.spec.containers[0].resources.requests.cpu is ansible.builtin.defined
+          - faults_critical_deployment.resources[0].spec.template.spec.containers[0].resources.requests.memory is ansible.builtin.defined
+          - faults_critical_deployment.resources[0].spec.template.spec.containers[0].resources.limits.memory is ansible.builtin.defined
+          - >-
+            faults_critical_deployment.resources[0].spec.template.spec.containers[0].resources.requests.memory ==
+            faults_critical_deployment.resources[0].spec.template.spec.containers[0].resources.limits.memory
         fail_msg: Preemptor deployment not found or misconfigured. Fault injection failed.
         success_msg: Preemptor deployment found with high priority.
 
@@ -114,8 +118,10 @@
           - _workload_entry.root_cause
           - _workload_entry.object == _deployment
           - _critical_deployment_entry.action.type == "modified"
-          - _critical_deployment_entry.action.paths | ansible.builtin.length == 4
+          - _critical_deployment_entry.action.paths | ansible.builtin.length == 5
           - "'$.spec.replicas' in _critical_deployment_entry.action.paths"
+          - "'$.spec.template.spec.containers[?(@.name==\"server\")].resources.limits.memory' in _critical_deployment_entry.action.paths"
+          - "'$.spec.template.spec.containers[?(@.name==\"server\")].resources.requests.memory' in _critical_deployment_entry.action.paths"
           - "'$.spec.template.spec.nodeSelector' in _critical_deployment_entry.action.paths"
           - "'$.spec.template.spec.priorityClassName' in _critical_deployment_entry.action.paths"
           - _critical_deployment_entry.root_cause

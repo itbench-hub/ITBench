@@ -37,6 +37,33 @@
         fail_msg: Workload successfully scheduled pods. Fault injection failed.
         success_msg: Workload cannot schedule pods.
 
+    # The new pod is pinned to the node of the blocker and refuses to share it, so it stays Pending with a FailedScheduling event.
+    - name: Wait for a pod that cannot be scheduled
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors:
+          - app.kubernetes.io/name=compromised-workload
+        namespace: unschedulable-k8s-pod-anti-affinity-rule-test
+      delay: 5
+      register: faults_pods
+      retries: 60
+      until:
+        - faults_pods.resources | ansible.builtin.selectattr('status.phase', 'equalto', 'Pending') | ansible.builtin.length >= 1
+
+    - name: Wait for the scheduler to report the pod
+      kubernetes.core.k8s_info:
+        api_version: v1
+        field_selectors:
+          - reason=FailedScheduling
+        kind: Event
+        namespace: unschedulable-k8s-pod-anti-affinity-rule-test
+      delay: 5
+      register: faults_events
+      retries: 60
+      until:
+        - faults_events.resources | ansible.builtin.length >= 1
+
     - name: Find entry files
       ansible.builtin.find:
         paths: "{{ _directory }}"

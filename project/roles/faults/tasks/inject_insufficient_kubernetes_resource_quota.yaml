@@ -1,4 +1,11 @@
 ---
+- name: Retrieve namespace pods
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: "{{ faults_targets[0].metadata.namespace }}"
+  register: faults_namespace_pods
+
 - name: Create ResourceQuota
   kubernetes.core.k8s:
     resource_definition:
@@ -9,7 +16,8 @@
         namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         hard:
-          "requests.memory": 1Gi
+          # 80% of the memory the pods of the namespace request now; the filter fails when no pod requests memory.
+          requests.memory: "{{ faults_namespace_pods.resources | namespace_memory_quota | ansible.builtin.string }}"
     state: present
   register: faults_target_resource_quota
 

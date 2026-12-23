@@ -16,6 +16,8 @@ class PrometheusAlertNames(StrEnum):
     HighRequestErrorRate = "HighRequestErrorRate"
     HighRequestLatency = "HighRequestLatency"
     KubeContainerWaiting = "KubeContainerWaiting"
+    KubeDeploymentReplicasMismatch = "KubeDeploymentReplicasMismatch"
+    KubeDeploymentRolloutStuck = "KubeDeploymentRolloutStuck"
     KubeHpaMaxedOut = "KubeHpaMaxedOut"
     KubePodCrashLooping = "KubePodCrashLooping"
     KubePodNotReady = "KubePodNotReady"

@@ -13,7 +13,7 @@
             [
               port |
               ansible.builtin.combine({
-                "targetPort": port.targetPort + _modifier if port.targetPort is ansible.builtin.number else _name
+                "targetPort": ((_modified_number | ansible.builtin.int) if _target_port is ansible.builtin.search('^[0-9]+$') else _modified_name)
               })
             ]
           }}
@@ -22,10 +22,10 @@
   loop_control:
     label: port/{{ port.port }}
     loop_var: port
-    pause: "{{ 5 | ansible.builtin.random(start=1, seed=faults_random_injection_seed) }}"
   vars:
-    _modifier: "{{ 1000 | ansible.builtin.random(start=1, seed=faults_random_injection_seed) }}"
-    _name: "{{ ['metrcs', 'https-webs', 'grp-ctraces', 'htp', 'tp'] | ansible.builtin.random(seed=faults_random_injection_seed) }}"
+    _modified_name: "{{ _target_port | swap_adjacent_characters(faults_random_injection_seed) }}"
+    _modified_number: "{{ _target_port | shift_port(faults_random_injection_seed) }}"
+    _target_port: "{{ (port.targetPort | ansible.builtin.default(port.port)) | ansible.builtin.string }}"
 
 - name: Write injection record
   ansible.builtin.copy:

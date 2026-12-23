@@ -45,6 +45,28 @@
         fail_msg: Volumes were not added to the workload. Fault injection failed.
         success_msg: Volumes were successfully added to the workload.
 
+    # The init container exits with an error, so the pod stays Pending and the init container goes into CrashLoopBackOff.
+    - name: Wait for a pod with a crash-looping init container
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors:
+          - app.kubernetes.io/name=compromised-workload
+        namespace: crashing-kubernetes-workload-init-container-test
+      delay: 5
+      register: faults_pods
+      retries: 60
+      until:
+        - faults_pods.resources | ansible.builtin.selectattr('status.phase', 'equalto', 'Pending') | ansible.builtin.length >= 1
+        - >-
+          faults_pods.resources |
+          ansible.builtin.map(attribute='status.initContainerStatuses', default=[]) |
+          ansible.builtin.flatten |
+          ansible.builtin.selectattr('state.waiting', 'defined') |
+          ansible.builtin.map(attribute='state.waiting.reason') |
+          ansible.builtin.select('equalto', 'CrashLoopBackOff') |
+          ansible.builtin.length >= 1
+
     - name: Find entry files
       ansible.builtin.find:
         paths: "{{ _directory }}"

@@ -1,12 +1,37 @@
 ---
+- name: Retrieve storage classes
+  kubernetes.core.k8s_info:
+    api_version: storage.k8s.io/v1
+    kind: StorageClass
+  register: faults_storage_classes
+
 - name: Inject fault
   vars:
+    _mutated_storage_class: "{{ _target_storage_class | swap_adjacent_characters(faults_random_injection_seed) }}"
+    _storage_class_names: "{{ faults_storage_classes.resources | map(attribute='metadata.name') | ansible.builtin.list }}"
     _target_container: >-
       {{
         faults_targets[0].spec.template.spec.containers |
         ansible.builtin.random(seed=faults_random_injection_seed)
       }}
+    _target_storage_class: >-
+      {{
+        (
+          faults_storage_classes.resources |
+          ansible.builtin.random(seed=faults_random_injection_seed)
+        ).metadata.name |
+        ansible.builtin.default("standard")
+      }}
   block:
+    - name: Check that the mutated storage class does not exist
+      kubernetes.core.k8s_info:
+        api_version: storage.k8s.io/v1
+        kind: StorageClass
+        name: "{{ _mutated_storage_class }}"
+      register: faults_non_existent_storage_classes
+      failed_when:
+        - faults_non_existent_storage_classes.resources | ansible.builtin.length > 0
+
     - name: Create PersistentVolumeClaim
       kubernetes.core.k8s:
         resource_definition:
@@ -27,7 +52,7 @@
             resources:
               requests:
                 storage: 25Mi
-            storageClassName: aws-gp2
+            storageClassName: "{{ _mutated_storage_class }}"
         state: present
       register: faults_target_persistent_volume_claim
 

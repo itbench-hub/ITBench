@@ -1,11 +1,40 @@
 ---
 - name: Inject fault
   vars:
+    # A path that cannot be changed by a swap (for example `/`) is replaced by the default path before it is mutated.
+    _modified_path: >-
+      {{
+        (
+          _raw_path
+          if _raw_path is not ansible.builtin.regex('^/?(.?)\\1*$')
+          else '/healthz'
+        ) | swap_adjacent_characters(faults_random_injection_seed)
+      }}
+    _modified_port_name: "{{ _target_port | swap_adjacent_characters(faults_random_injection_seed) }}"
+    _modified_port_number: "{{ _target_port | shift_port(faults_random_injection_seed) }}"
+    _raw_path: >-
+      {{
+        _target_container.livenessProbe.httpGet.path |
+        ansible.builtin.default('/healthz')
+      }}
+    _raw_port: >-
+      {{
+        _target_container.livenessProbe.httpGet.port |
+        ansible.builtin.default(
+          (
+            _target_container.ports |
+            ansible.builtin.default([{}]) |
+            ansible.builtin.first
+          ).containerPort |
+          ansible.builtin.default(undef())
+        )
+      }}
     _target_container: >-
       {{
         faults_targets[0].spec.template.spec.containers |
         ansible.builtin.random(seed=faults_random_injection_seed)
       }}
+    _target_port: "{{ _raw_port | ansible.builtin.string }}"
   block:
     - name: Update workload containers
       kubernetes.core.k8s:
@@ -23,8 +52,8 @@
                     livenessProbe:
                       failureThreshold: 3
                       httpGet:
-                        path: /healthz
-                        port: 40
+                        path: "{{ _modified_path }}"
+                        port: "{{ _modified_port_number if _target_port is ansible.builtin.search('^[0-9]+$') else _modified_port_name }}"
                         scheme: HTTP
                       periodSeconds: 5
                       successThreshold: 1

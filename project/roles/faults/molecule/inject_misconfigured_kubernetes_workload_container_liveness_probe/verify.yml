@@ -18,14 +18,55 @@
         fail_msg: Liveness probe not found. Fault injection failed.
         success_msg: Liveness probe found.
 
+    # The port is 8080 moved by 1 to 10; the path is '/healthz' with two neighbouring characters swapped (the swap is
+    # seeded, so the exact path is not fixed). The leading slash stays.
     - name: Validate liveness probe configuration
       ansible.builtin.assert:
         that:
-          - faults_deployment.resources[0].spec.template.spec.containers[0].livenessProbe.httpGet is ansible.builtin.defined
-          - faults_deployment.resources[0].spec.template.spec.containers[0].livenessProbe.httpGet.port == 40
-          - faults_deployment.resources[0].spec.template.spec.containers[0].livenessProbe.httpGet.path == '/healthz'
+          - _probe.httpGet is ansible.builtin.defined
+          - _probe.httpGet.port != 8080
+          - (_probe.httpGet.port - 8080) | ansible.builtin.abs <= 10
+          - _probe.httpGet.path != '/healthz'
+          - _probe.httpGet.path | ansible.builtin.length == 8
+          - _probe.httpGet.path[0] == '/'
+          - _probe.httpGet.path | ansible.builtin.list | ansible.builtin.sort == '/healthz' | ansible.builtin.list | ansible.builtin.sort
         fail_msg: Liveness probe misconfiguration not applied. Fault injection failed.
         success_msg: Liveness probe misconfigured correctly.
+      vars:
+        _probe: "{{ faults_deployment.resources[0].spec.template.spec.containers[0].livenessProbe }}"
+
+    # Nothing listens on the probed port, so the kubelet restarts the container again and again.
+    - name: Wait for a container restarted by the liveness probe
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors:
+          - app.kubernetes.io/name=compromised-workload
+        namespace: misconfigured-k8s-container-liveness-probe-test
+      delay: 5
+      register: faults_pods
+      retries: 60
+      until:
+        - >-
+          faults_pods.resources |
+          ansible.builtin.map(attribute='status.containerStatuses', default=[]) |
+          ansible.builtin.flatten |
+          ansible.builtin.map(attribute='restartCount') |
+          ansible.builtin.select('gt', 0) |
+          ansible.builtin.length >= 1
+
+    - name: Wait for the kubelet to report the failed liveness probe
+      kubernetes.core.k8s_info:
+        api_version: v1
+        field_selectors:
+          - reason=Unhealthy
+        kind: Event
+        namespace: misconfigured-k8s-container-liveness-probe-test
+      delay: 5
+      register: faults_events
+      retries: 60
+      until:
+        - faults_events.resources | ansible.builtin.length >= 1
 
     - name: Find entry files
       ansible.builtin.find:

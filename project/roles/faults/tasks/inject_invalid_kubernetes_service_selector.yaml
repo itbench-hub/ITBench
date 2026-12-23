@@ -9,18 +9,11 @@
         namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         selector:
-          "app.kubernetes.io/name": >-
-            {{
-              faults_targets[0].metadata.name[:insert_index] ~ "o" ~
-              faults_targets[0].metadata.name[insert_index:]
-            }}
+          "app.kubernetes.io/name": "{{ _mutated_app_name }}"
     state: patched
   vars:
-    insert_index: >-
-      {{
-        (faults_targets[0].metadata.name | ansible.builtin.length) |
-        ansible.builtin.random(start=1, seed=faults_random_injection_seed)
-      }}
+    _mutated_app_name: "{{ _target_name | swap_adjacent_characters(faults_random_injection_seed) }}"
+    _target_name: "{{ faults_targets[0].metadata.name }}"
 
 - name: Wait for service endpoints to be removed
   kubernetes.core.k8s_info:

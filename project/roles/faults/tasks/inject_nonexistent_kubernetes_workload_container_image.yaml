@@ -6,6 +6,15 @@
         faults_targets[0].spec.template.spec.containers |
         ansible.builtin.random(seed=faults_random_injection_seed)
       }}
+    _target_image: "{{ _target_container.image }}"
+    _modified_image: >-
+      {{
+        (_target_image is ansible.builtin.search('^([a-zA-Z0-9.-]+\\.[a-zA-Z0-9.-]+|localhost)(:[0-9]+)?/')) |
+        ansible.builtin.ternary(
+          _target_image | ansible.builtin.regex_replace('^([a-zA-Z0-9.-]+|localhost)(:[0-9]+)?/', '\\1.invalid/'),
+          'docker.io.invalid/' ~ _target_image
+        )
+      }}
   block:
     - name: Update workload containers
       kubernetes.core.k8s:
@@ -19,11 +28,9 @@
             template:
               spec:
                 containers:
-                  - image: quay.io/it-bench/hello-bench:1.0.0rc{{ _release_candidate }}
+                  - image: "{{  _modified_image }}"
                     name: "{{ _target_container.name }}"
         state: patched
-      vars:
-        _release_candidate: "{{ 10 | ansible.builtin.random(seed=faults_random_injection_seed) }}"
 
     - name: Write injection record
       ansible.builtin.copy:

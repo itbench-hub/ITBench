@@ -92,6 +92,17 @@ def test_alert_signal_state_defaults_to_firing() -> None:
     assert signal.state == "firing"
 
 
+@pytest.mark.parametrize("name", ["KubeDeploymentReplicasMismatch", "KubeDeploymentRolloutStuck"])
+def test_alert_signal_accepts_deployment_alerts(name: str) -> None:
+    signal = PrometheusAlertSignal.model_validate({"name": name})
+    assert signal.name == PrometheusAlertNames(name)
+
+
+def test_quota_fault_declares_a_deployment_alert() -> None:
+    fault = fault_library["insufficient-kubernetes-resource-quota"]
+    assert fault.alert_names == [PrometheusAlertNames.KubeDeploymentReplicasMismatch]
+
+
 def test_policy_report_signal() -> None:
     signals = Signals.model_validate(
         {"kubernetes": {"policy_reports": [{"policy": "require-limits", "status": "pass"}]}}

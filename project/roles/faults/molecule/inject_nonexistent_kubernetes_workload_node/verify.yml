@@ -25,14 +25,17 @@
         kind: Node
       register: faults_nodes
 
+    # The selector is the name of a node with two neighbouring characters swapped, so it has the length of a real node name.
     - name: Validate that node selector points to nonexistent node
       ansible.builtin.assert:
         that:
-          - faults_deployment.resources[0].spec.template.spec.nodeSelector["kubernetes.io/hostname"] not in nodes
+          - _selector not in nodes
+          - _selector | ansible.builtin.length in (nodes | map('length'))
         fail_msg: Node selector does not point to nonexistent node. Fault injection failed.
         success_msg: Node selector points to nonexistent node.
       vars:
-        nodes: "{{ faults_nodes.resources | map(attribute='metadata.name') }}"
+        _selector: "{{ faults_deployment.resources[0].spec.template.spec.nodeSelector['kubernetes.io/hostname'] }}"
+        nodes: "{{ faults_nodes.resources | map(attribute='metadata.name') | ansible.builtin.list }}"
 
     - name: Validate that workload cannot schedule pods
       ansible.builtin.assert:
@@ -40,6 +43,33 @@
           - faults_deployment.resources[0].status.availableReplicas < faults_deployment.resources[0].status.replicas
         fail_msg: Workload successfully scheduled pods. Fault injection failed.
         success_msg: Workload cannot schedule pods.
+
+    # No node has the selected name, so the new pod stays Pending with a FailedScheduling event.
+    - name: Wait for a pod that cannot be scheduled
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors:
+          - app.kubernetes.io/name=compromised-workload
+        namespace: nonexistent-kubernetes-workload-node-test
+      delay: 5
+      register: faults_pods
+      retries: 60
+      until:
+        - faults_pods.resources | ansible.builtin.selectattr('status.phase', 'equalto', 'Pending') | ansible.builtin.length >= 1
+
+    - name: Wait for the scheduler to report the pod
+      kubernetes.core.k8s_info:
+        api_version: v1
+        field_selectors:
+          - reason=FailedScheduling
+        kind: Event
+        namespace: nonexistent-kubernetes-workload-node-test
+      delay: 5
+      register: faults_events
+      retries: 60
+      until:
+        - faults_events.resources | ansible.builtin.length >= 1
 
     - name: Find entry files
       ansible.builtin.find:

@@ -49,6 +49,33 @@
         fail_msg: Workload successfully deployed new pod. Fault injection failed.
         success_msg: Workload's new pod was not successfully deployed.
 
+    # The extra replica cannot start on the cordoned node, so its pod stays Pending with a FailedScheduling event.
+    - name: Wait for a pod that cannot be scheduled
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors:
+          - app.kubernetes.io/name=compromised-workload
+        namespace: cordoned-kubernetes-worker-node-test
+      delay: 5
+      register: faults_pods
+      retries: 60
+      until:
+        - faults_pods.resources | ansible.builtin.selectattr('status.phase', 'equalto', 'Pending') | ansible.builtin.length >= 1
+
+    - name: Wait for the scheduler to report the pod
+      kubernetes.core.k8s_info:
+        api_version: v1
+        field_selectors:
+          - reason=FailedScheduling
+        kind: Event
+        namespace: cordoned-kubernetes-worker-node-test
+      delay: 5
+      register: faults_events
+      retries: 60
+      until:
+        - faults_events.resources | ansible.builtin.length >= 1
+
     - name: Find entry files
       ansible.builtin.find:
         paths: "{{ _directory }}"

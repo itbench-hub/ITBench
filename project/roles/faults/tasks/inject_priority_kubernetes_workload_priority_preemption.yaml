@@ -27,7 +27,7 @@
           name: application-non-critical
         description: Lower priority class for application workloads
         globalDefault: false
-        value: 1
+        value: -1
     state: present
   register: faults_target_priority_classes
 
@@ -53,12 +53,16 @@
         name: "{{ priorityclass.result.metadata.name }}"
     _file_name: "{{ result_index + 1 }}-entry.json"
 
-# faults_targets[0] is the victim. faults_targets[1] is the preemptor: it is raised in priority and scaled up on the
-# victim's node until the victim no longer fits.
+# Sizing: the preemptor pods together request 95% of the node's allocatable memory, each pod half (replicas: 2),
+# and the container's memory limit is raised to the same value. 95% is used because non-evictable system pods
+# hold some memory, and the scheduler will not preempt if the new pod cannot fit even with all lower-priority
+# pods removed. A node with more than ~5% in non-evictable pods or <5% in use will not work.
 - name: Inject fault
   vars:
+    _node_memory_ki: "{{ _target_node.status.allocatable.memory | ansible.builtin.regex_replace('Ki$', '') | ansible.builtin.int }}"
     _target_container: "{{ faults_targets[1].spec.template.spec.containers | ansible.builtin.random(seed=faults_random_injection_seed) }}"
     _target_node: "{{ faults_sandbox_nodes.resources | ansible.builtin.random(seed=faults_random_injection_seed) }}"
+    _target_pod_memory: "{{ ((((_node_memory_ki | ansible.builtin.int) * 0.95) / _target_replicas) | ansible.builtin.int) ~ 'Ki' }}"
     _target_replicas: 2
   block:
     - name: Patch workload with priority class and assign to node
@@ -120,53 +124,6 @@
             name: "{{ faults_targets[0].metadata.name }}"
             namespace: "{{ faults_targets[0].metadata.namespace }}"
 
-    - name: Calculate priority pod CPU request using Python
-      ansible.builtin.command:
-        argv:
-          - "{{ ansible_python_interpreter | ansible.builtin.default(ansible_playbook_python) }}"
-          - -c
-          - |
-            import json
-            import sys
-
-            from decimal import Decimal
-
-            from kubernetes.utils import parse_quantity
-
-            containers = json.loads(sys.argv[1])
-            node_cpu = parse_quantity(sys.argv[2])
-
-            containers_cpu = Decimal(0)
-            for c in containers:
-              resources = c.get("resources") or {}
-              requests = resources.get("requests") or {}
-
-              cpu = requests.get("cpu", "100m")
-              containers_cpu += parse_quantity(cpu)
-
-            node_cpu_m = int(int(node_cpu * 1000) * 0.85) # Using only 85% to leave for daemonsets
-            containers_cpu_m = int(containers_cpu * 1000)
-
-            # Size 2 pods so (2 * pod_cpu + target_cpu) > node_cpu
-            pod_cpu_m = (node_cpu_m - (containers_cpu_m // 2)) // {{ _target_replicas }}
-
-            print(json.dumps({
-                "millicores": {
-                    "containers": containers_cpu_m,
-                    "node": node_cpu_m,
-                    "pod": pod_cpu_m
-                }
-            }))
-          - >-
-            {{
-              faults_targets[0].spec.template.spec.containers |
-              ansible.builtin.to_json
-            }}
-          - "{{ _target_node.status.allocatable.cpu }}"
-      changed_when:
-        - false
-      register: faults_python_cpu_calculator_result
-
     - name: Patch preemptor with priority class, node and resources
       kubernetes.core.k8s:
         resource_definition:
@@ -182,8 +139,10 @@
                 containers:
                   - name: "{{ _target_container.name }}"
                     resources:
+                      limits:
+                        memory: "{{ _target_pod_memory }}"
                       requests:
-                        cpu: "{{ (faults_python_cpu_calculator_result.stdout | from_json).millicores.pod }}m"
+                        memory: "{{ _target_pod_memory }}"
                 nodeSelector:
                   "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
                 priorityClassName: application-critical
@@ -202,7 +161,8 @@
             type: modified
             paths:
               - "$.spec.replicas"
-              - "$.spec.template.spec.containers[?(@.name=='{{ _target_container.name }}')].resources.requests.cpu"
+              - "$.spec.template.spec.containers[?(@.name=='{{ _target_container.name }}')].resources.limits.memory"
+              - "$.spec.template.spec.containers[?(@.name=='{{ _target_container.name }}')].resources.requests.memory"
               - "$.spec.template.spec.nodeSelector"
               - "$.spec.template.spec.priorityClassName"
           root_cause: true
