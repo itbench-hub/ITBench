@@ -1,7 +1,8 @@
 """Injection record models for ITBench.
 
-Each Pydantic model is a direct translation of one JSON file that ``manage_faults.yaml`` writes on the machine that
-runs ``itbench inject faults``, under ``<local storage>/<group>-fault/``. The models do not know where a file sits or
+Each Pydantic model is a direct translation of one JSON file that ``itbench inject faults`` or the playbooks it runs
+(``execute_injection.yaml``, ``execute_waiter.yaml``) write on the machine that runs the command, under
+``<local storage>/<group>-fault/``. The models do not know where a file sits or
 how files belong together: finding and merging them is done by ``itbench.ground_truth``, which holds the files of one
 directory together in the dataclasses at the end. A record holds names, paths and times only, never values.
 """
@@ -140,6 +141,47 @@ class WaiterMetadata(BaseModel):
 
     waiter: Waiter = Field(
         description="Waiter the task ran.",
+    )
+
+
+class RandomSeed(BaseModel):
+    """Random seed of the fault group."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seed: int | str | None = Field(
+        default=None,
+        description="Random seed used for the injections.",
+    )
+
+
+class InjectionsSummaryData(BaseModel):
+    """Injections data in the group summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: int = Field(
+        description="Number of injections in the group.",
+    )
+    random: RandomSeed = Field(
+        default_factory=RandomSeed,
+        description="Random seed information.",
+    )
+
+
+class InjectionsSummary(BaseModel):
+    """``summary.json`` of the fault group."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ended: datetime = Field(
+        description="Time the group ended, also when it failed, in UTC.",
+    )
+    injections: InjectionsSummaryData = Field(
+        description="Injections count and random seed.",
+    )
+    started: datetime = Field(
+        description="Time the group started, in UTC.",
     )
 
 

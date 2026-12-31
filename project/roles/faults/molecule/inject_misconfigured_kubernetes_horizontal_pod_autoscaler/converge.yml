@@ -2,25 +2,26 @@
 - name: Run fault injection test
   hosts:
     - localhost
+  gather_facts: false
+  vars:
+    faults_injection_group: 0
+    faults_injection_task:
+      id: misconfigured-kubernetes-horizontal-pod-autoscaler
+      targets:
+        - kubernetes:
+            apiVersion: autoscaling/v2
+            kind: HorizontalPodAutoscaler
+            name: test-workload-hpa
+            namespace: misconfigured-hpa-test
+    faults_record_directory:
+      path: /tmp/molecule-inject-misconfigured-kubernetes-horizontal-pod-autoscaler
   tasks:
     - name: Create directory for injection record
       ansible.builtin.file:
         mode: "0755"
-        path: /tmp/molecule-inject-misconfigured-kubernetes-horizontal-pod-autoscaler
+        path: "{{ faults_record_directory.path }}"
         state: directory
 
     - name: Import faults role
       ansible.builtin.import_role:
         name: faults
-      vars:
-        faults_injection_group: 0
-        faults_injection_tasks:
-          - id: misconfigured-kubernetes-horizontal-pod-autoscaler
-            targets:
-              - kubernetes:
-                  apiVersion: autoscaling/v2
-                  kind: HorizontalPodAutoscaler
-                  name: test-workload-hpa
-                  namespace: misconfigured-hpa-test
-        faults_localhost_storage:
-          path: /tmp/molecule-inject-misconfigured-kubernetes-horizontal-pod-autoscaler

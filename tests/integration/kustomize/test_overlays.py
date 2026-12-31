@@ -199,6 +199,19 @@ def test_pod_info_workloads_tolerate_sandbox_nodes(pod_info: list[dict]) -> None
     assert wrong == []
 
 
+def test_pod_info_services_export_telemetry_to_the_collector(pod_info: list[dict]) -> None:
+    exporting = {
+        workload["metadata"]["name"]
+        for workload in _workloads(pod_info)
+        if any(
+            variable["name"] == "OTEL_EXPORTER_OTLP_ENDPOINT" and variable["value"] == "http://podinfo-collector:4318"
+            for container in workload["spec"]["template"]["spec"]["containers"]
+            for variable in container.get("env", [])
+        )
+    }
+    assert exporting == {"climate", "forecast", "nowcast", "radar", "satellite", "station", "weather"}
+
+
 def test_pod_info_has_horizontal_pod_autoscalers(pod_info: list[dict]) -> None:
     hpas = _names(pod_info, "HorizontalPodAutoscaler")
     assert hpas == {"climate", "forecast", "nowcast", "radar", "satellite", "station", "weather"}

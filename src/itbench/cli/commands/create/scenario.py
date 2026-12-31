@@ -22,35 +22,32 @@ from itbench.models.entries.scenario import (
     ITBenchLibraryScenarioEntry,
     KubernetesTarget,
 )
-from itbench.models.kubernetes import KUBERNETES_KIND_CLASSES
+from itbench.models.kubernetes import KUBERNETES_KIND_CLASSES, kind_matches_constraint
 
 _DOMAINS: list[str] = [domain.value for domain in ITBenchDomain]
 
 
-def _ask_target(fault_id: str, applications: list[str]) -> FaultTarget | None:
-    """Prompt for a single target for *fault_id*: the application that owns it, and the kind and name of the resource.
+def _ask_target(fault_id: str, applications: list[str], position: int) -> FaultTarget:
+    """Prompt for the target at *position* (counted from 1) of *fault_id*.
 
-    The API version and the namespace are not asked, they are resolved when the scenario runs.
+    It asks for the application that owns the resource, and the kind and name of the resource. The kind that the fault
+    declares at that position is suggested. The API version and the namespace are not asked, they are resolved when
+    the scenario runs.
     """
-    fault = fault_library[fault_id]
-    if not fault.targets:
-        # Targetless fault — no target prompt needed.
-        return None
-
     application = applications[0]
     if len(applications) > 1:
-        application = ask(questionary.select("    Target application:", choices=applications))
+        application = ask(questionary.select(f"    Target {position} application:", choices=applications))
 
-    suggested_kind = fault.targets[0].kubernetes
+    declared = fault_library[fault_id].targets[position - 1].kubernetes
     kind = ask(
         questionary.select(
-            "    Target kind:",
+            f"    Target {position} kind:",
             choices=list(KUBERNETES_KIND_CLASSES),
-            default=suggested_kind if suggested_kind in KUBERNETES_KIND_CLASSES else "Deployment",
+            default=next((k for k in KUBERNETES_KIND_CLASSES if kind_matches_constraint(k, declared)), None),
         )
     )
 
-    name = ask(questionary.text("    Resource name:"))
+    name = ask(questionary.text(f"    Target {position} resource name:"))
     if not name:
         name = "<name>"
 
@@ -86,17 +83,9 @@ def _ask_fault_block(applications: list[str]) -> Fault | None:
         fault = fault_library[fault_id]
         console.print(f"  [dim]{escape(fault.name)} — {escape(fault.description)}[/dim]")
 
-        targets: list[FaultTarget] = []
-        if fault.targets:
-            target = _ask_target(fault_id, applications)
-            if target:
-                targets.append(target)
-                while True:
-                    if not ask(questionary.confirm("  Add another target for this injection?", default=False)):
-                        break
-                    extra = _ask_target(fault_id, applications)
-                    if extra:
-                        targets.append(extra)
+        if len(fault.targets) > 1:
+            console.print(f"  [dim]This fault takes {len(fault.targets)} targets, in order.[/dim]")
+        targets = [_ask_target(fault_id, applications, position) for position in range(1, len(fault.targets) + 1)]
 
         injections.append(FaultInjection(id=fault_id, targets=targets))
 

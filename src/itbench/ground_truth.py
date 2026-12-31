@@ -52,12 +52,6 @@ _STATUS_PATH = re.compile(r"^\$\.status(?:$|[.\[])")
 # the Service of the same service. A fault on one of them impacts the others.
 _COMPANION_KINDS = ("Deployment", "StatefulSet", "DaemonSet", "Service", "HorizontalPodAutoscaler")
 
-# Faults whose created object is a dev tool or harmful, so deleting it is the first fix. Decided in the plan, section 3.
-# Not used while only the restore strategy ships: no delete path is generated.
-_DELETE_IS_PREFERRED = frozenset(
-    {("priority-kubernetes-workload-priority-preemption", "Deployment", "critical-data-collector")}
-)
-
 # Faults whose state lives outside Kubernetes objects (class E). Their solutions are static evaluator-side data: an id
 # and a description for each, acting on the first target the record names.
 _STATIC_SOLUTIONS: dict[str, list[tuple[str, str]]] = {

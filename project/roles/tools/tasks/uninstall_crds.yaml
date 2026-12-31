@@ -15,10 +15,6 @@
   register: tools_custom_resource_definitions
 
 - name: Uninstall CustomResourceDefinitions for ITBench resources
-  kubernetes.core.k8s:
-    resource_definition: "{{ definitions }}"
-    state: absent
-    wait: true
   vars:
     _group_kubernetes:
       - "cert-manager.io"
@@ -51,3 +47,24 @@
       }}
   when:
     - definitions | ansible.builtin.length > 0
+  block:
+    # NOTE: The deletions are requested without waiting so that the API server removes the
+    #       CustomResourceDefinitions, and the custom resources under them, in parallel.
+
+    - name: Request deletion of CustomResourceDefinitions for ITBench resources
+      kubernetes.core.k8s:
+        resource_definition: "{{ definitions }}"
+        state: absent
+
+    - name: Wait for CustomResourceDefinitions for ITBench resources to be deleted
+      kubernetes.core.k8s_info:
+        api_version: apiextensions.k8s.io/v1
+        kind: CustomResourceDefinition
+      register: tools_remaining_custom_resource_definitions
+      delay: 5
+      retries: 60
+      until:
+        - >-
+          tools_remaining_custom_resource_definitions.resources |
+          ansible.builtin.selectattr("spec.group", "search", _regex) |
+          ansible.builtin.length == 0

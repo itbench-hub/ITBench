@@ -12,6 +12,7 @@ from click.testing import CliRunner
 from itbench.cli.commands.explain.scenario import explain_scenario
 
 _FAULT = "crashing-kubernetes-workload-init-container"
+_TARGET = {"application": "opentelemetry-demo", "kubernetes": {"kind": "Deployment", "name": "recommendation"}}
 
 _SCENARIO: dict[str, Any] = {
     "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
@@ -83,7 +84,7 @@ def test_explain_scenario_renders_waiters(library_root: Path) -> None:
 def test_explain_scenario_hides_unused_waiter_columns(library_root: Path) -> None:
     scenario = {
         "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
-        "faults": [{"injections": [{"id": _FAULT}]}],
+        "faults": [{"injections": [{"id": _FAULT, "targets": [_TARGET]}]}],
     }
     _write_scenario(library_root, "16", scenario=scenario)
 
@@ -97,8 +98,13 @@ def test_explain_scenario_hides_unused_waiter_columns(library_root: Path) -> Non
 
 def test_explain_scenario_shows_only_used_waiter_column(library_root: Path) -> None:
     scenario = {
-        "environment": {"applications": [], "domains": []},
-        "faults": [{"injections": [{"id": _FAULT}], "waitFor": {"postInjection": [{"id": "pause-execution"}]}}],
+        "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": []},
+        "faults": [
+            {
+                "injections": [{"id": _FAULT, "targets": [_TARGET]}],
+                "waitFor": {"postInjection": [{"id": "pause-execution"}]},
+            }
+        ],
     }
     _write_scenario(library_root, "16", scenario=scenario)
 

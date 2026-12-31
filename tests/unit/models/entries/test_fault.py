@@ -53,6 +53,27 @@ def test_active_fault_requires_tags_targets() -> None:
         )
 
 
+def test_fault_targets_keep_their_order_and_may_repeat_a_kind() -> None:
+    fault = ITBenchLibraryFaultEntry(
+        name="Ordered Targets Fault",
+        description="d",
+        expectation="e",
+        platform=ITBenchPlatform.Kubernetes,
+        tags=[Tags.Deployment],
+        targets=[
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesService),
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload),
+            TargetReference(kubernetes=KubernetesObjectKind.KubernetesWorkload),
+        ],
+    )
+
+    assert [target.kubernetes for target in fault.targets] == [
+        KubernetesObjectKind.KubernetesService,
+        KubernetesObjectKind.KubernetesWorkload,
+        KubernetesObjectKind.KubernetesWorkload,
+    ]
+
+
 def test_active_fault_without_signals_is_valid() -> None:
     fault = ITBenchLibraryFaultEntry(
         name="Signal Free Fault",
@@ -69,6 +90,17 @@ def test_active_fault_without_signals_is_valid() -> None:
 def test_alert_signal_state_defaults_to_firing() -> None:
     signal = PrometheusAlertSignal(name=PrometheusAlertNames.KubePodCrashLooping)
     assert signal.state == "firing"
+
+
+@pytest.mark.parametrize("name", ["KubeDeploymentReplicasMismatch", "KubeDeploymentRolloutStuck"])
+def test_alert_signal_accepts_deployment_alerts(name: str) -> None:
+    signal = PrometheusAlertSignal.model_validate({"name": name})
+    assert signal.name == PrometheusAlertNames(name)
+
+
+def test_quota_fault_declares_a_deployment_alert() -> None:
+    fault = fault_library["insufficient-kubernetes-resource-quota"]
+    assert fault.alert_names == [PrometheusAlertNames.KubeDeploymentReplicasMismatch]
 
 
 def test_policy_report_signal() -> None:

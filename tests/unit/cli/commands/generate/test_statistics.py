@@ -12,6 +12,8 @@ from itbench.cli.commands.generate.statistics import generate_statistics_command
 from itbench.library.fault import fault_library
 
 _FAULT = "scaled-to-zero-kubernetes-workload"
+_APPLICATION = "opentelemetry-demo"
+_TARGET = {"application": _APPLICATION, "kubernetes": {"kind": "Deployment", "name": "email"}}
 
 
 def _write_scenario(library_root: Path, name: str, content: str) -> None:
@@ -21,7 +23,12 @@ def _write_scenario(library_root: Path, name: str, content: str) -> None:
 
 
 def _scenario(**environment: list[str]) -> str:
-    return yaml.safe_dump({"environment": environment, "faults": [{"injections": [{"id": _FAULT}]}]})
+    return yaml.safe_dump(
+        {
+            "environment": {"applications": [{"id": _APPLICATION}], **environment},
+            "faults": [{"injections": [{"id": _FAULT, "targets": [_TARGET]}]}],
+        }
+    )
 
 
 def test_generate_statistics_prints_yaml_to_stdout(library_root: Path) -> None:

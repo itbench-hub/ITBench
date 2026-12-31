@@ -1,21 +1,27 @@
 """Tests for the ITBench workspace layout."""
 
+import json
 import stat
 import uuid
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from itbench.models.records import injection_record
 from itbench.run import DEFAULT_RUN_ID, ITBenchRun
 from itbench.workspace import (
     ITBenchInvocationsWorkspace,
+    ITBenchJobWorkspace,
     ITBenchOrchestratorWorkspace,
     ITBenchPasswordsWorkspace,
     ITBenchRunsWorkspace,
     ITBenchTrialWorkspace,
     ITBenchWorkspace,
 )
+
+_TIME = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
 def _run(scenario: int = 0, run_id: uuid.UUID = DEFAULT_RUN_ID) -> ITBenchRun:
@@ -151,6 +157,80 @@ def test_trial_workspace_ensure_creates_the_private_directories_and_the_artifact
     assert trial.invocations_directory.is_dir()
     assert trial.passwords_directory.is_dir()
     assert trial.artifacts_directory.is_dir()
+
+
+def test_trial_workspace_fault_is_the_group_directory_of_the_record(tmp_path: Path) -> None:
+    fault = ITBenchTrialWorkspace(tmp_path / "1").fault(2)
+
+    assert fault.directory == tmp_path / "1" / "2-fault"
+    assert fault.waiters(injection_record.WaiterPhase.PreInjection).directory == fault.directory / "pre-injection"
+    assert fault.waiters(injection_record.WaiterPhase.PostInjection).directory == fault.directory / "post-injection"
+    assert not fault.directory.exists()
+
+
+def test_fault_workspace_names_a_job_by_its_index_and_id(tmp_path: Path) -> None:
+    fault = ITBenchTrialWorkspace(tmp_path / "1").fault(0)
+
+    assert (
+        fault.job(1, "scaled-to-zero-kubernetes-workload").directory
+        == fault.directory / "1-scaled-to-zero-kubernetes-workload"
+    )
+
+
+def test_fault_workspace_writes_the_summary_of_the_group(tmp_path: Path) -> None:
+    fault = ITBenchTrialWorkspace(tmp_path / "1").fault(0)
+
+    summary = injection_record.InjectionsSummary(
+        started=_TIME,
+        ended=_TIME,
+        injections=injection_record.InjectionsSummaryData(
+            count=1,
+            random=injection_record.RandomSeed(seed=42),
+        ),
+    )
+    fault.write_summary(summary)
+
+    read = injection_record.InjectionsSummary.model_validate_json((fault.directory / "summary.json").read_text())
+    assert read == summary
+
+
+def test_waiter_workspace_names_a_job_by_its_index_and_id(tmp_path: Path) -> None:
+    waiters = ITBenchTrialWorkspace(tmp_path / "1").fault(0).waiters(injection_record.WaiterPhase.PreInjection)
+
+    assert waiters.job(3, "scale-kubernetes-workload").directory == waiters.directory / "3-scale-kubernetes-workload"
+
+
+def test_waiter_workspace_writes_the_summary_of_the_phase(tmp_path: Path) -> None:
+    waiters = ITBenchTrialWorkspace(tmp_path / "1").fault(0).waiters(injection_record.WaiterPhase.PostInjection)
+
+    waiters.write_summary(injection_record.Summary(started=_TIME, ended=_TIME))
+
+    summary = injection_record.Summary.model_validate_json((waiters.directory / "summary.json").read_text())
+    assert summary == injection_record.Summary(started=_TIME, ended=_TIME)
+
+
+def test_job_workspace_begin_writes_the_metadata_and_the_started_status(tmp_path: Path) -> None:
+    job = ITBenchJobWorkspace(tmp_path / "0-pause-execution")
+    waiter = injection_record.Waiter(id="pause-execution", index=0, phase=injection_record.WaiterPhase.PreInjection)
+
+    job.begin(injection_record.WaiterMetadata(waiter=waiter), _TIME)
+
+    metadata = json.loads((job.directory / "metadata.json").read_text())
+    assert metadata == {"waiter": {"id": "pause-execution", "index": 0, "phase": "pre-injection"}}
+    status = injection_record.Status.model_validate_json((job.directory / "0-status.json").read_text())
+    assert status == injection_record.Status(status=injection_record.StatusType.Started, timestamp=_TIME)
+    assert not (job.directory / "1-status.json").exists()
+
+
+def test_job_workspace_end_writes_the_final_status(tmp_path: Path) -> None:
+    job = ITBenchJobWorkspace(tmp_path / "0-pause-execution")
+    waiter = injection_record.Waiter(id="pause-execution", index=0, phase=injection_record.WaiterPhase.PreInjection)
+    job.begin(injection_record.WaiterMetadata(waiter=waiter), _TIME)
+
+    job.end(injection_record.StatusType.Failed, _TIME)
+
+    status = injection_record.Status.model_validate_json((job.directory / "1-status.json").read_text())
+    assert status == injection_record.Status(status=injection_record.StatusType.Failed, timestamp=_TIME)
 
 
 def test_trial_workspace_remove_deletes_the_trial(tmp_path: Path) -> None:

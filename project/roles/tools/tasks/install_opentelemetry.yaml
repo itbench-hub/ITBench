@@ -380,6 +380,20 @@
                 enabled: true
                 queue_size: 1000
               username: ${env:CLICKHOUSE_USER}
+            clickhouse/pod_info:
+              database: pod_info
+              endpoint: "{{ fqdn_itbench_clickhouse_database_observability.tcp }}"
+              logs_table_name: logs
+              password: ${env:CLICKHOUSE_PASSWORD} # pragma: allowlist secret
+              retry_on_failure:
+                enabled: true
+                initial_interval: 5s
+                max_elapsed_time: 300s
+                max_interval: 30s
+              sending_queue:
+                enabled: true
+                queue_size: 1000
+              username: ${env:CLICKHOUSE_USER}
             otlp_grpc/jaeger:
               endpoint: "{{ fqdn_itbench_opentelemetry_collectors_jaeger.collector.grpc }}"
               retry_on_failure:
@@ -416,6 +430,10 @@
               protocols:
                 grpc:
                   endpoint: 0.0.0.0:{{ itbench_opentelemetry_gateways.applications.ports.opentelemetry_demo }}
+            otlp/pod_info:
+              protocols:
+                grpc:
+                  endpoint: 0.0.0.0:{{ itbench_opentelemetry_gateways.applications.ports.pod_info }}
             otlp/traces:
               protocols:
                 grpc:
@@ -446,6 +464,14 @@
                   - batch
                 receivers:
                   - otlp/opentelemetry_demo
+              logs/pod_info:
+                exporters:
+                  - clickhouse/pod_info
+                processors:
+                  - memory_limiter
+                  - batch
+                receivers:
+                  - otlp/pod_info
               metrics:
                 exporters:
                   - prometheus
@@ -479,6 +505,8 @@
             port: "{{ itbench_opentelemetry_gateways.applications.ports.microservices_demo }}"
           - name: otel-demo
             port: "{{ itbench_opentelemetry_gateways.applications.ports.opentelemetry_demo }}"
+          - name: pod-info
+            port: "{{ itbench_opentelemetry_gateways.applications.ports.pod_info }}"
           - name: prometheus
             port: 8889
           - name: traces

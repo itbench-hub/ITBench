@@ -88,6 +88,94 @@
         path: "{{ applications_pod_info_install_directory.path }}"
         state: absent
 
+- name: Deploy OpenTelemetry Collector for PodInfo
+  kubernetes.core.k8s:
+    resource_definition:
+      apiVersion: opentelemetry.io/v1beta1
+      kind: OpenTelemetryCollector
+      metadata:
+        labels:
+          "itbench.io/ansible-role": applications
+          "itbench.io/layer": applications
+        name: podinfo
+        namespace: "{{ applications_pod_info_namespace }}"
+      spec:
+        config:
+          exporters:
+            otlp_grpc/gateway-logs:
+              endpoint: "{{ fqdn_itbench_opentelemetry_gateway_applications.pod_info }}"
+              retry_on_failure:
+                enabled: true
+              sending_queue:
+                enabled: true
+              tls:
+                insecure: true
+            otlp_grpc/gateway-traces:
+              endpoint: "{{ fqdn_itbench_opentelemetry_gateway_applications.traces }}"
+              retry_on_failure:
+                enabled: true
+              sending_queue:
+                enabled: true
+              tls:
+                insecure: true
+            otlp_grpc/gateway-metrics:
+              endpoint: "{{ fqdn_itbench_opentelemetry_gateway_applications.metrics }}"
+              retry_on_failure:
+                enabled: true
+              sending_queue:
+                enabled: true
+              tls:
+                insecure: true
+          processors:
+            batch:
+              send_batch_size: 8192
+              timeout: 1s
+          receivers:
+            otlp:
+              protocols:
+                grpc:
+                  endpoint: 0.0.0.0:4317
+                http:
+                  endpoint: 0.0.0.0:4318
+            redis:
+              collection_interval: 10s
+              endpoint: "cache:6379"
+          service:
+            pipelines:
+              logs:
+                exporters:
+                  - otlp_grpc/gateway-logs
+                processors:
+                  - batch
+                receivers:
+                  - otlp
+              metrics:
+                exporters:
+                  - otlp_grpc/gateway-metrics
+                processors:
+                  - batch
+                receivers:
+                  - otlp
+                  - redis
+              traces:
+                exporters:
+                  - otlp_grpc/gateway-traces
+                processors:
+                  - batch
+                receivers:
+                  - otlp
+        image: "{{ image_itbench_opentelemetry_collector.reference }}"
+        mode: deployment
+        observability:
+          metrics:
+            enableMetrics: true
+    state: present
+    wait: true
+    wait_condition:
+      reason: Reconciled
+      status: "True"
+      type: Ready
+
 - name: Create Common PrometheusRules
   kubernetes.core.k8s:
     state: present

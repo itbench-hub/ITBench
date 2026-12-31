@@ -1,30 +1,49 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Inject fault
   vars:
+    # A path that cannot be changed by a swap (for example `/`) is replaced by the default path before it is mutated.
+    _modified_path: >-
+      {{
+        (
+          _raw_path
+          if _raw_path is not ansible.builtin.regex('^/?(.?)\\1*$')
+          else '/ready'
+        ) | swap_adjacent_characters(faults_random_injection_seed)
+      }}
+    _modified_port_name: "{{ _target_port | swap_adjacent_characters(faults_random_injection_seed) }}"
+    _modified_port_number: "{{ _target_port | shift_port(faults_random_injection_seed) }}"
+    _raw_path: >-
+      {{
+        _target_container.readinessProbe.httpGet.path |
+        ansible.builtin.default('/ready')
+      }}
+    _raw_port: >-
+      {{
+        _target_container.readinessProbe.httpGet.port |
+        ansible.builtin.default(
+          (
+            _target_container.ports |
+            ansible.builtin.default([{}]) |
+            ansible.builtin.first
+          ).containerPort |
+          ansible.builtin.default(undef())
+        )
+      }}
     _target_container: >-
       {{
-        faults_target_workload.resources[0].spec.template.spec.containers |
+        faults_targets[0].spec.template.spec.containers |
         ansible.builtin.random(seed=faults_random_injection_seed)
       }}
+    _target_port: "{{ _raw_port | ansible.builtin.string }}"
   block:
     - name: Update workload containers
       kubernetes.core.k8s:
         resource_definition:
-          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-          kind: "{{ faults_target_workload.resources[0].kind }}"
+          apiVersion: "{{ faults_targets[0].apiVersion }}"
+          kind: "{{ faults_targets[0].kind }}"
           metadata:
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
           spec:
             template:
               spec:
@@ -33,8 +52,8 @@
                     readinessProbe:
                       failureThreshold: 3
                       httpGet:
-                        path: /ready
-                        port: 40
+                        path: "{{ _modified_path }}"
+                        port: "{{ _modified_port_number if _target_port is ansible.builtin.search('^[0-9]+$') else _modified_port_name }}"
                         scheme: HTTP
                       periodSeconds: 5
                       successThreshold: 1
@@ -55,7 +74,7 @@
               - "$.spec.template.spec.containers[?(@.name=='{{ _target_container.name }}')].readinessProbe"
           root_cause: true
           object:
-            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-            kind: "{{ faults_target_workload.resources[0].kind }}"
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            apiVersion: "{{ faults_targets[0].apiVersion }}"
+            kind: "{{ faults_targets[0].kind }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"

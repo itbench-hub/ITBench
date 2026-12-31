@@ -98,14 +98,30 @@
       retries: 30
       delay: 5
 
+    - name: Find entry files
+      ansible.builtin.find:
+        paths: "{{ _directory }}"
+        patterns: "*-entry.json"
+      register: faults_entry_files
+      vars:
+        _directory: /tmp/molecule-inject-missing-resource-limits-kyverno-policy
+
+    - name: Validate that entry files are contiguous from 1
+      ansible.builtin.assert:
+        that:
+          - faults_entry_files.files | ansible.builtin.length == 2
+          - >-
+            faults_entry_files.files |
+            ansible.builtin.map(attribute='path') |
+            ansible.builtin.map('ansible.builtin.basename') |
+            ansible.builtin.sort == ['1-entry.json', '2-entry.json']
+        fail_msg: Entry files are not contiguous from 1.
+        success_msg: Entry files are contiguous from 1.
+
     # The policy only reports, so it is not a root cause: the workload without limits is.
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - '_metadata.fault == {"group": 0, "id": "missing-resource-limits-kyverno-policy", "index": 0}'
-          - '_metadata.targets == [{"kubernetes": _deployment}]'
-          - _started.status == "started"
-          - _ended.status == "completed"
           - _policy_entry.action.type == "created"
           - _policy_entry.action.paths is ansible.builtin.undefined
           - not _policy_entry.root_cause
@@ -122,14 +138,11 @@
           kind: Deployment
           name: test-workload
           namespace: missing-resource-limits-test
-        _directory: /tmp/molecule-inject-missing-resource-limits-kyverno-policy/0-missing-resource-limits-kyverno-policy
-        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
-        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _directory: /tmp/molecule-inject-missing-resource-limits-kyverno-policy
         _policy:
           apiVersion: policies.kyverno.io/v1
           kind: NamespacedValidatingPolicy
           name: require-container-limits
           namespace: missing-resource-limits-test
         _policy_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
-        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"
         _workload_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"

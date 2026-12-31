@@ -16,8 +16,9 @@ import sys
 import uuid
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -46,19 +47,41 @@ class AnsibleRunnerError(RuntimeError):
     """
 
 
+class AnsibleRunnerStatus(StrEnum):
+    """How a playbook run ended, as :class:`ansible_runner.Runner` names it (``Runner.status``).
+
+    ``Timeout`` only happens when a timeout is passed to ``ansible_runner.run``, which the CLI does not do.
+    """
+
+    Canceled = "canceled"
+    Failed = "failed"
+    Successful = "successful"
+    Timeout = "timeout"
+
+
 class AnsibleRunnerInvocationError(AnsibleRunnerError):
     """A playbook exited with a non-zero return code.
 
-    *output* holds the captured Ansible output. It is empty when the output was already streamed
-    to the terminal (verbose mode).
+    *status* tells a failed playbook from a cancelled one, which both have a non-zero return code. *output* holds the
+    captured Ansible output. It is empty when the output was already streamed to the terminal (verbose mode).
     """
 
-    def __init__(self, playbook: str, rc: int, artifact_dir: Path, output: str = "") -> None:
-        super().__init__(f"Playbook '{playbook}' failed with return code {rc}. See artifacts in {artifact_dir}")
+    def __init__(
+        self,
+        playbook: str,
+        rc: int,
+        artifact_dir: Path,
+        output: str = "",
+        status: AnsibleRunnerStatus = AnsibleRunnerStatus.Failed,
+    ) -> None:
+        super().__init__(
+            f"Playbook '{playbook}' ended with status '{status}' and return code {rc}. See artifacts in {artifact_dir}"
+        )
         self.playbook = playbook
         self.rc = rc
         self.artifact_dir = artifact_dir
         self.output = output
+        self.status = status
 
 
 class AnsibleRunner:
@@ -199,18 +222,23 @@ class AnsibleRunnerInvocation(ABC):
             environment["K8S_AUTH_KUBECONFIG"] = str(self.kubeconfig)
         return environment
 
-    def run(self, verbose: bool = False) -> ansible_runner.Runner:
+    def run(self, verbose: bool = False, cancel_callback: Callable[[], bool] | None = None) -> ansible_runner.Runner:
         """Create the workspace and invocation directories, record *extra_vars* and run the playbook.
 
         Args:
             verbose: Stream the Ansible output to the terminal. When false the output is
                      captured and only attached to the error if the playbook fails.
+            cancel_callback: Polled while the playbook runs. When it returns true the run is cancelled and ends with
+                             the status ``canceled``. Passing one replaces the SIGINT and SIGTERM handlers that
+                             ``ansible_runner`` installs, which it does on the main thread only. So a caller that
+                             runs playbooks in threads sets its own flag on ``KeyboardInterrupt`` and passes it here.
 
         Returns:
             The :class:`ansible_runner.Runner` instance after the run completes.
 
         Raises:
-            AnsibleRunnerInvocationError: If the playbook exits with a non-zero return code.
+            AnsibleRunnerInvocationError: If the playbook exits with a non-zero return code. Its ``status`` says
+                                          whether the run failed, timed out or was cancelled.
         """
         self.workspace.ensure()
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -228,11 +256,13 @@ class AnsibleRunnerInvocation(ABC):
             artifact_dir=str(self.directory),
             quiet=not verbose,
             envvars=self.environment(),
+            cancel_callback=cancel_callback,
         )
 
         if result.rc != 0:
             output = "" if verbose else self._captured_output(result)
-            raise AnsibleRunnerInvocationError(self.playbook, result.rc, self.directory, output)
+            status = AnsibleRunnerStatus(result.status)
+            raise AnsibleRunnerInvocationError(self.playbook, result.rc, self.directory, output, status)
 
         return result
 

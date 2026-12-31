@@ -3,7 +3,8 @@ signals:
   prometheus:
     alerts:
       - name: HighRequestLatency
-description: This fault creates etcd storage pressure by writing a large number of ConfigMaps,  causing increased API server latency and degraded cluster performance.  This simulates real-world incidents where etcd storage growth causes progressive degradation of cluster operations.
+description: This fault creates etcd storage pressure by writing a large number of ConfigMaps,  causing increased API server latency and degraded cluster
+  performance.  This simulates real-world incidents where etcd storage growth causes progressive degradation of cluster operations.
 expectation: The etcd database will experience increased storage pressure. The Kubernetes API server will exhibit higher latency for read and write operations.
 name: Degraded Etcd Database Storage
 platform: Kubernetes
@@ -14,5 +15,10 @@ resources:
   - https://kubernetes.io/docs/tasks/debug/debug-cluster/
 tags:
   - Performance
-targets:
-  - kubernetes: KubernetesWorkload
+targets: []
+status:
+  retired:
+    reason: ITBench does not monitor etcd, which has no common signal across clusters and providers, and the application alerts do not depend on it. A few
+      megabytes of ConfigMaps do not measurably slow etcd, so no alert fires and the pods stay healthy. Enough pressure to show a symptom would compromise the
+      entire cluster, which ITBench does not support.
+    version: v2.0.0

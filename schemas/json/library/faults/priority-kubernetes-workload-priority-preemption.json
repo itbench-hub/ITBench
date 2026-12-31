@@ -154,6 +154,8 @@
                 "HighRequestErrorRate",
                 "HighRequestLatency",
                 "KubeContainerWaiting",
+                "KubeDeploymentReplicasMismatch",
+                "KubeDeploymentRolloutStuck",
                 "KubeHpaMaxedOut",
                 "KubePodCrashLooping",
                 "KubePodNotReady",
@@ -298,7 +300,7 @@
         },
         "TargetReference": {
             "additionalProperties": false,
-            "description": "A type reference declaring what kind of Kubernetes object a fault targets.\n\nUses the model class name rather than a full object instance \u2014 the concrete\nobject is supplied in the scenario injection's ``targets`` list.",
+            "description": "A type reference declaring what kind of Kubernetes object a fault targets.\n\nUses the model class name rather than a full object instance \u2014 the concrete\nobject is supplied in the scenario injection's ``targets`` list, at the same position.",
             "properties": {
                 "kubernetes": {
                     "$ref": "#/$defs/KubernetesObjectKind",
@@ -317,7 +319,7 @@
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
-    "description": "This fault causes a workload to be a lower priority than another. This causes the pod to be evicted when the higher priority workload needs more resources.",
+    "description": "This fault causes a workload (first) to be a lower priority than another workload (second). The second workload is raised in priority and scaled up on the node of the first, so the pod of the first is evicted when the second needs more resources.",
     "properties": {
         "description": {
             "description": "Description of what the fault does.",
@@ -373,13 +375,12 @@
             "uniqueItems": true
         },
         "targets": {
-            "description": "Kubernetes object types this fault targets, by model class name. Scenario injections must supply a matching concrete object in their own targets list.",
+            "description": "Kubernetes object types this fault targets, by model class name. The order matters, like the arguments of a call, and scenario injections must supply a matching concrete object at each position of their own targets list. The same type may appear at several positions.",
             "items": {
                 "$ref": "#/$defs/TargetReference"
             },
             "title": "Targets",
-            "type": "array",
-            "uniqueItems": true
+            "type": "array"
         }
     },
     "required": [

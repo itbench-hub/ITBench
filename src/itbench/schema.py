@@ -62,7 +62,7 @@ class ITBenchSchemas:
         schema["title"] = fault.name
         schema["description"] = fault.description
 
-        kinds = [t.kubernetes for t in fault.targets]
+        kinds = list(dict.fromkeys(t.kubernetes for t in fault.targets))
         if kinds:
             schema["$defs"][TargetReference.__name__]["properties"]["kubernetes"]["enum"] = kinds
 

@@ -22,31 +22,29 @@ WORKDIR /itbench
 
 # Install the pinned tools (python, uv, helm) with mise.
 # mise.minimal.toml leaves out the development-only tools
-COPY components/runner/mise.toml mise.toml
-COPY components/runner/mise.lock mise.lock
+COPY --chown=1001:0 components/runner/mise.toml mise.toml
+COPY --chown=1001:0 components/runner/mise.lock mise.lock
 
-RUN mise trust && \
-    mise install
+RUN mise trust
 
-COPY components/runner/ansible.cfg ansible.cfg
+COPY --chown=1001:0 components/runner/ansible.cfg ansible.cfg
 
 # Install Python dependencies using uv lockfile
-COPY pyproject.toml pyproject.toml
-COPY uv.lock uv.lock
+COPY --chown=1001:0 pyproject.toml pyproject.toml
+COPY --chown=1001:0 uv.lock uv.lock
 
-COPY requirements.yaml requirements.yaml
+COPY --chown=1001:0 components/runner/requirements.yaml requirements.yaml
 
 RUN mise exec -- uv sync --frozen --no-dev --no-install-project
 
 # Copy project source and scenario data
-COPY src/ src/
-COPY inventory/ inventory/
-COPY project/ project/
-COPY scenarios/ scenarios/
-COPY library/ library/
+COPY --chown=1001:0 src/ src/
+COPY --chown=1001:0 inventory/ inventory/
+COPY --chown=1001:0 project/ project/
+COPY --chown=1001:0 scenarios/ scenarios/
+COPY --chown=1001:0 library/ library/
 
-
-COPY README.md README.md
+COPY --chown=1001:0 README.md README.md
 
 # Install itbench package into environment
 RUN mise exec -- uv sync --frozen --no-dev
@@ -56,7 +54,7 @@ ENV PATH="/itbench/.venv/bin:$PATH"
 ENV PYTHONUNBUFFERED=1
 
 # Install Ansible collections from requirements.yaml
-RUN ansible-galaxy collection install -r requirements.yaml --no-cache
+RUN ansible-galaxy collection install -r requirements.yaml -p project/collections --no-cache
 
 # Run through mise so `mise` and the pinned helm are on PATH for Ansible
 ENTRYPOINT ["mise", "exec", "--", "itbench"]

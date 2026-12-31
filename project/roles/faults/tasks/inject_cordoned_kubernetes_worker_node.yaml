@@ -1,14 +1,4 @@
 ---
-- name: Retrieve {{ _workload.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _workload.apiVersion }}"
-    kind: "{{ _workload.kind }}"
-    name: "{{ _workload.name }}"
-    namespace: "{{ _workload.namespace }}"
-  register: faults_target_workload
-  vars:
-    _workload: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 - name: Retrieve sandbox nodes
   kubernetes.core.k8s_info:
     api_version: v1
@@ -24,18 +14,18 @@
     - name: Assign workload to selected worker node
       kubernetes.core.k8s:
         resource_definition:
-          apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-          kind: "{{ faults_target_workload.resources[0].kind }}"
+          apiVersion: "{{ faults_targets[0].apiVersion }}"
+          kind: "{{ faults_targets[0].kind }}"
           metadata:
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
           spec:
             template:
               spec:
                 nodeSelector:
                   "kubernetes.io/hostname": "{{ _target_node.metadata.name }}"
         state: patched
-        wait: "{{ faults_target_workload.resources[0].kind != 'StatefulSet' }}"
+        wait: "{{ faults_targets[0].kind != 'StatefulSet' }}"
 
     - name: Write injection record
       ansible.builtin.copy:
@@ -51,20 +41,20 @@
               - "$.spec.template.spec.nodeSelector"
           root_cause: true
           object:
-            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-            kind: "{{ faults_target_workload.resources[0].kind }}"
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            apiVersion: "{{ faults_targets[0].apiVersion }}"
+            kind: "{{ faults_targets[0].kind }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"
 
     - name: Wait for workload to update
       kubernetes.core.k8s_info:
-        api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-      delay: 15
+        api_version: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
+      delay: 5
       register: faults_patched_workload
-      retries: 20
+      retries: 60
       until:
         - faults_patched_workload.resources | ansible.builtin.length == 1
         - faults_patched_workload.resources[0].status.observedGeneration is ansible.builtin.defined
@@ -76,7 +66,7 @@
         - faults_patched_workload.resources[0].status.currentRevision is ansible.builtin.defined
         - faults_patched_workload.resources[0].status.currentRevision == faults_patched_workload.resources[0].status.updateRevision
       when:
-        - faults_target_workload.resources[0].kind == 'StatefulSet'
+        - faults_targets[0].kind == 'StatefulSet'
 
     - name: Cordon the selected worker node
       kubernetes.core.k8s_drain:
@@ -108,11 +98,11 @@
 
     - name: Scale workload
       kubernetes.core.k8s_scale:
-        api_version: "{{ faults_target_workload.resources[0].apiVersion }}"
-        kind: "{{ faults_target_workload.resources[0].kind }}"
-        name: "{{ faults_target_workload.resources[0].metadata.name }}"
-        namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
-        replicas: "{{ faults_target_workload.resources[0].spec.replicas + 1 }}"
+        api_version: "{{ faults_targets[0].apiVersion }}"
+        kind: "{{ faults_targets[0].kind }}"
+        name: "{{ faults_targets[0].metadata.name }}"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
+        replicas: "{{ faults_targets[0].spec.replicas + 1 }}"
         wait: false
 
     - name: Write injection record
@@ -129,7 +119,7 @@
               - "$.spec.replicas"
           root_cause: true
           object:
-            apiVersion: "{{ faults_target_workload.resources[0].apiVersion }}"
-            kind: "{{ faults_target_workload.resources[0].kind }}"
-            name: "{{ faults_target_workload.resources[0].metadata.name }}"
-            namespace: "{{ faults_target_workload.resources[0].metadata.namespace }}"
+            apiVersion: "{{ faults_targets[0].apiVersion }}"
+            kind: "{{ faults_targets[0].kind }}"
+            name: "{{ faults_targets[0].metadata.name }}"
+            namespace: "{{ faults_targets[0].metadata.namespace }}"

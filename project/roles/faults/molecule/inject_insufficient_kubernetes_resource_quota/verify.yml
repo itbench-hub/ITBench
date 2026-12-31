@@ -33,21 +33,52 @@
         fail_msg: Workload was not scaled correctly. Fault injection failed.
         success_msg: Workload was scaled correctly.
 
-    - name: Validate that pods cannot be scheduled due to resource quota
+    # The quota is 80% of the 2 x 512Mi the namespace requests, so one pod fits and the other cannot be created.
+    - name: Validate that not all pods can be created due to resource quota
       ansible.builtin.assert:
         that:
-          - faults_deployment.resources[0].status.availableReplicas is ansible.builtin.undefined
-        fail_msg: All pods were scheduled successfully. Fault injection failed.
-        success_msg: Pods could not be schedules successfully.
+          - faults_deployment.resources[0].status.availableReplicas | ansible.builtin.default(0) < 2
+        fail_msg: All pods were created successfully. Fault injection failed.
+        success_msg: Not all pods could be created.
+
+    # The quota rejects the pod before it exists, so there is no Pending pod: the ReplicaSet reports FailedCreate instead.
+    - name: Wait for the ReplicaSet to report that the quota is exceeded
+      kubernetes.core.k8s_info:
+        api_version: v1
+        field_selectors:
+          - reason=FailedCreate
+        kind: Event
+        namespace: insufficient-kubernetes-resource-quota-test
+      delay: 5
+      register: faults_events
+      retries: 60
+      until:
+        - faults_events.resources | ansible.builtin.length >= 1
+
+    - name: Find entry files
+      ansible.builtin.find:
+        paths: "{{ _directory }}"
+        patterns: "*-entry.json"
+      register: faults_entry_files
+      vars:
+        _directory: /tmp/molecule-inject-insufficient-kubernetes-resource-quota
+
+    - name: Validate that entry files are contiguous from 1
+      ansible.builtin.assert:
+        that:
+          - faults_entry_files.files | ansible.builtin.length == 3
+          - >-
+            faults_entry_files.files |
+            ansible.builtin.map(attribute='path') |
+            ansible.builtin.map('ansible.builtin.basename') |
+            ansible.builtin.sort == ['1-entry.json', '2-entry.json', '3-entry.json']
+        fail_msg: Entry files are not contiguous from 1.
+        success_msg: Entry files are contiguous from 1.
 
     # The quota is the root cause. The workload is scaled down and up again, each recorded on its own.
     - name: Validate injection record
       ansible.builtin.assert:
         that:
-          - '_metadata.fault == {"group": 0, "id": "insufficient-kubernetes-resource-quota", "index": 0}'
-          - '_metadata.targets == [{"kubernetes": _deployment}]'
-          - _started.status == "started"
-          - _ended.status == "completed"
           - _quota_entry.action.type == "created"
           - _quota_entry.action.paths is ansible.builtin.undefined
           - _quota_entry.root_cause
@@ -68,9 +99,7 @@
           kind: Deployment
           name: compromised-workload
           namespace: insufficient-kubernetes-resource-quota-test
-        _directory: /tmp/molecule-inject-insufficient-kubernetes-resource-quota/0-insufficient-kubernetes-resource-quota
-        _ended: "{{ lookup('ansible.builtin.file', _directory ~ '/1-status.json') | ansible.builtin.from_json }}"
-        _metadata: "{{ lookup('ansible.builtin.file', _directory ~ '/metadata.json') | ansible.builtin.from_json }}"
+        _directory: /tmp/molecule-inject-insufficient-kubernetes-resource-quota
         _quota:
           apiVersion: v1
           kind: ResourceQuota
@@ -79,4 +108,3 @@
         _quota_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/1-entry.json') | ansible.builtin.from_json }}"
         _scale_down_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/2-entry.json') | ansible.builtin.from_json }}"
         _scale_up_entry: "{{ lookup('ansible.builtin.file', _directory ~ '/3-entry.json') | ansible.builtin.from_json }}"
-        _started: "{{ lookup('ansible.builtin.file', _directory ~ '/0-status.json') | ansible.builtin.from_json }}"

@@ -15,6 +15,7 @@ Use the release tag to run archived content. Use the links to read it. Each link
 - [Book Info Scenarios](#book-info-scenarios)
 - [Chaos Mesh Faults and Scenarios](#chaos-mesh-faults-and-scenarios)
 - [CISO Scenarios](#ciso-scenarios)
+- [ETCD Database Storage Fault and Scenarios](#etcd-database-storage-fault-and-scenarios)
 - [Kubernetes API Server Request Surge Fault and Scenarios](#kubernetes-api-server-request-surge-fault-and-scenarios)
 - [Modified Kubernetes Workload Container Environment Variable Fault and Scenarios](#modified-kubernetes-workload-container-environment-variable-fault-and-scenarios)
 - [OpenTelemetry Demo Flagd Fault and Scenarios](#opentelemetry-demo-flagd-fault-and-scenarios)
@@ -76,6 +77,19 @@ Use the release tag to run archived content. Use the links to read it. Each link
 | 2 (`k8s-opa/cis-b-gen/5.2.5`) | The same control as scenario 1, written as OPA with `kubectl`. | None | |
 | 3 (`rhel9/cis-b-gen/5.2.12`) | Ensure SSH X11 forwarding is disabled on a RHEL9 host. | None | |
 | 4 (`policy-adapt/scenario1`) | Edit the existing Kyverno policies, without renaming or replacing them, to meet new requirements. | [65](../../library/scenarios/65/scenario.yaml) | The agent fixes an existing policy in place instead of creating a new one. The edit is limited to one field of one policy, and the new requirements are replaced by a defect (a policy that never reports). |
+
+## ETCD Database Storage Fault and Scenarios
+
+**Last Supported Release:** [`v1.4.1`](https://github.com/itbench-hub/ITBench/releases/tag/v1.4.1)
+
+**Reason:** This fault was archived because (1) ITBench does not monitor etcd, as there is no signal common to all clusters and providers, so the fault declared an application alert (`HighRequestLatency`) that it could not cause, (2) the few megabytes of ConfigMaps it wrote did not measurably slow etcd, so the pods stayed healthy and nothing was visible to the agent, and (3) writing enough data to cause a symptom would exhaust the etcd storage quota and make the cluster inoperable, which ITBench does not support.
+
+**Related Files:**
+
+- [`degraded-etcd-database-storage.yaml`](https://github.com/itbench-hub/ITBench/blob/2f3b6cd9c52cf0a489d5f18915f38daff1b57320/library/faults/degraded-etcd-database-storage.yaml)
+- [`inject_degraded_etcd_database_storage.yaml`](https://github.com/itbench-hub/ITBench/blob/2f3b6cd9c52cf0a489d5f18915f38daff1b57320/project/roles/faults/tasks/inject_degraded_etcd_database_storage.yaml)
+
+**Related Scenarios:** [116](https://github.com/itbench-hub/ITBench/tree/2f3b6cd9c52cf0a489d5f18915f38daff1b57320/library/scenarios/116)
 
 ## Kubernetes API Server Request Surge Fault and Scenarios
 

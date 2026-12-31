@@ -224,9 +224,10 @@ def test_deploy_environment_only_agents(repo: ITBenchRepository) -> None:
 def _write_scenario(library_root: Path, scenario_id: str) -> Path:
     scenario_dir = library_root / "library" / "scenarios" / scenario_id
     scenario_dir.mkdir(parents=True)
+    target = {"application": "opentelemetry-demo", "kubernetes": {"kind": "Deployment", "name": "email"}}
     scenario = {
         "environment": {"applications": [{"id": "opentelemetry-demo"}], "domains": ["sre"]},
-        "faults": [{"injections": [{"id": "scaled-to-zero-kubernetes-workload"}]}],
+        "faults": [{"injections": [{"id": "scaled-to-zero-kubernetes-workload", "targets": [target]}]}],
     }
     (scenario_dir / "scenario.yaml").write_text(yaml.dump(scenario), encoding="utf-8")
     return scenario_dir

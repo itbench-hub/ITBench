@@ -7,6 +7,9 @@ operations of its own directory and nothing above it::
     <root>/orchestrator/    ITBenchOrchestratorWorkspace   the output of the commands that manage the orchestrator
     <root>/runs/            ITBenchRunsWorkspace           <run id>/<scenario>/<trial>/
                             ITBenchTrialWorkspace          the contents of one trial directory
+                            ITBenchFaultWorkspace          the injection record of one fault group
+                            ITBenchWaiterWorkspace         the waiters of one phase of a group
+                            ITBenchJobWorkspace            the record of one injection job
 
 The orchestrator and a trial are both places where a CLI invocation writes its output, so they share
 :class:`ITBenchInvocationsWorkspace`.
@@ -20,8 +23,12 @@ import secrets
 import shutil
 import uuid
 
+from datetime import datetime
 from pathlib import Path
 
+from pydantic import BaseModel
+
+from itbench.models.records import injection_record
 from itbench.run import ITBenchRun, ITBenchTrial
 
 
@@ -109,6 +116,95 @@ class ITBenchOrchestratorWorkspace(ITBenchInvocationsWorkspace):
     """
 
 
+class ITBenchJobWorkspace:
+    """The record of one injection job, ``<index>-<id>/``: the files of the CLI, and the entries of the playbook.
+
+    Layout::
+
+        <directory>/
+            metadata.json     what the job is
+            0-status.json     written before the playbook runs
+            1-status.json     written after it, and not at all when the job was cancelled
+            <n>-entry.json    written by the playbook, in the order of the actions
+    """
+
+    def __init__(self, directory: Path) -> None:
+        self._directory = directory
+
+    @property
+    def directory(self) -> Path:
+        """Directory of the job. The playbook writes its entries here. It may not exist."""
+        return self._directory
+
+    def _write(self, name: str, model: BaseModel) -> None:
+        (self._directory / name).write_text(model.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    def begin(self, metadata: BaseModel, timestamp: datetime) -> None:
+        """Create the directory and write ``metadata.json`` and ``0-status.json`` (``started``)."""
+        self._directory.mkdir(parents=True, exist_ok=True)
+        self._write("metadata.json", metadata)
+        self._write(
+            "0-status.json", injection_record.Status(status=injection_record.StatusType.Started, timestamp=timestamp)
+        )
+
+    def end(self, status: injection_record.StatusType, timestamp: datetime) -> None:
+        """Write ``1-status.json``."""
+        self._write("1-status.json", injection_record.Status(status=status, timestamp=timestamp))
+
+
+class ITBenchWaiterWorkspace:
+    """The waiters of one phase of a fault group, ``<phase>/``: one job directory each, and ``summary.json``."""
+
+    def __init__(self, directory: Path) -> None:
+        self._directory = directory
+
+    @property
+    def directory(self) -> Path:
+        """Directory of the phase. It may not exist."""
+        return self._directory
+
+    def job(self, index: int, waiter_id: str) -> ITBenchJobWorkspace:
+        """The record of the waiter at *index* of the phase. It may not exist."""
+        return ITBenchJobWorkspace(self._directory / f"{index}-{waiter_id}")
+
+    def write_summary(self, summary: injection_record.Summary) -> None:
+        """Write ``summary.json``, which tells ground truth when the phase ended."""
+        self._directory.mkdir(parents=True, exist_ok=True)
+        (self._directory / "summary.json").write_text(summary.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+
+class ITBenchFaultWorkspace:
+    """The injection record of one fault group, ``<group>-fault/``, which ``itbench generate ground-truth`` reads.
+
+    Layout::
+
+        <directory>/
+            pre-injection/    ITBenchWaiterWorkspace
+            post-injection/   ITBenchWaiterWorkspace
+    """
+
+    def __init__(self, directory: Path) -> None:
+        self._directory = directory
+
+    @property
+    def directory(self) -> Path:
+        """Directory of the group. It may not exist."""
+        return self._directory
+
+    def waiters(self, phase: injection_record.WaiterPhase) -> ITBenchWaiterWorkspace:
+        """The waiters of *phase*. They may not exist."""
+        return ITBenchWaiterWorkspace(self._directory / phase.value)
+
+    def job(self, index: int, fault_id: str) -> ITBenchJobWorkspace:
+        """The record of the injection at *index* of the group. It may not exist."""
+        return ITBenchJobWorkspace(self._directory / f"{index}-{fault_id}")
+
+    def write_summary(self, summary: BaseModel) -> None:
+        """Write ``summary.json``, which tells ground truth when the group ended."""
+        self._directory.mkdir(parents=True, exist_ok=True)
+        (self._directory / "summary.json").write_text(summary.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+
 class ITBenchTrialWorkspace(ITBenchInvocationsWorkspace):
     """The directory of one trial and what is private to it.
 
@@ -132,6 +228,10 @@ class ITBenchTrialWorkspace(ITBenchInvocationsWorkspace):
     def artifacts_directory(self) -> Path:
         """Directory that holds the agent bundle and the files it is made of."""
         return self._directory / "artifacts"
+
+    def fault(self, group: int) -> ITBenchFaultWorkspace:
+        """The injection record of a fault group. It may not exist."""
+        return ITBenchFaultWorkspace(self._directory / f"{group}-fault")
 
     @property
     def ground_truth_file(self) -> Path:

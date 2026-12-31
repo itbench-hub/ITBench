@@ -95,6 +95,12 @@ emit unit-cli src tests library project/roles/applications/files/kustomize/bank_
   "${python_dependencies[@]}" "${mise_base[@]}"
 emit unit-kops-cli clusters/kops "${mise_base[@]}"
 
+# run-functional-tests.yaml
+# Runs the CLI and the real playbooks, so it watches the waiter playbook and role as well as the code and the library.
+emit functional-cli src tests/functional library project/execute_waiter.yaml project/roles/waiters \
+  ':(exclude)project/roles/*/molecule/*' inventory ansible.cfg requirements.yaml \
+  "${python_dependencies[@]}" "${mise_base[@]}"
+
 # run-integration-tests.yaml
 emit integration-clickhouse-recorder components/recorders/clickhouse "${mise_base[@]}" "${mise_components[@]}"
 emit integration-prometheus-recorder components/recorders/prometheus "${mise_base[@]}" "${mise_components[@]}"
@@ -119,7 +125,8 @@ emit molecule-waiters project/roles/waiters "${molecule_environment[@]}"
 # A full live run: deploy a scenario to a Kind cluster, inject and remove faults, then undeploy. It is a smoke test of
 # the whole deployment, so it watches everything a deployment reads. Only molecule scenarios and tests are left out.
 emit e2e src library clusters/kind \
-  project/manage_environment.yaml project/manage_faults.yaml project/roles ':(exclude)project/roles/*/molecule/*' \
+  project/manage_environment.yaml project/execute_injection.yaml project/remove_faults.yaml project/execute_waiter.yaml project/roles \
+  ':(exclude)project/roles/*/molecule/*' \
   inventory ansible.cfg "${python_dependencies[@]}" "${mise_base[@]}"
 
 # test-component-images.yaml

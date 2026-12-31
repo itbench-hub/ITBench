@@ -28,8 +28,26 @@ def test_create_fault_command_abort_on_empty_name(
         assert "Fault name is required" in result.output
 
 
+@pytest.mark.parametrize(
+    ("kinds", "expected"),
+    [
+        (["Deployment"], [{"kubernetes": "KubernetesWorkload"}]),
+        (
+            ["Deployment", "Deployment"],
+            [{"kubernetes": "KubernetesWorkload"}, {"kubernetes": "KubernetesWorkload"}],
+        ),
+        (
+            ["Service", "StatefulSet"],
+            [{"kubernetes": "KubernetesService"}, {"kubernetes": "KubernetesWorkload"}],
+        ),
+    ],
+)
 def test_create_fault_command_success(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, terminal_input: io.BytesIO
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    terminal_input: io.BytesIO,
+    kinds: list[str],
+    expected: list[dict[str, str]],
 ) -> None:
     runner = CliRunner()
     monkeypatch.setenv("ITBENCH_REPOSITORY_PATH", str(tmp_path))
@@ -40,6 +58,7 @@ def test_create_fault_command_success(
         patch("questionary.text") as mock_text,
         patch("questionary.select") as mock_select,
         patch("questionary.checkbox") as mock_checkbox,
+        patch("questionary.confirm") as mock_confirm,
     ):
         mock_text.side_effect = [
             MagicMock(ask=MagicMock(return_value="Crash Pods")),  # name
@@ -48,12 +67,17 @@ def test_create_fault_command_success(
             MagicMock(ask=MagicMock(return_value="https://example.com/docs")),  # resources link 1
             MagicMock(ask=MagicMock(return_value="")),  # empty to finish resources
         ]
-        mock_select.return_value.ask.return_value = "Kubernetes"
+        mock_select.side_effect = [
+            MagicMock(ask=MagicMock(return_value="Kubernetes")),  # platform
+            *[MagicMock(ask=MagicMock(return_value=kind)) for kind in kinds],  # target kind of each position
+        ]
         mock_checkbox.side_effect = [
             MagicMock(ask=MagicMock(return_value=["Deployment"])),  # tags
             MagicMock(ask=MagicMock(return_value=["KubePodCrashLooping"])),  # alerts
-            MagicMock(ask=MagicMock(return_value=["Deployment"])),  # target kinds
         ]
+        mock_confirm.side_effect = [
+            MagicMock(ask=MagicMock(return_value=position < len(kinds))) for position in range(1, len(kinds) + 1)
+        ]  # add another target
 
         result = runner.invoke(create_fault_command, [], input=terminal_input)
 
@@ -77,7 +101,7 @@ def test_create_fault_command_success(
         assert data["platform"] == "Kubernetes"
         assert data["tags"] == ["Deployment"]
         assert data["signals"]["prometheus"]["alerts"] == [{"name": "KubePodCrashLooping", "state": "firing"}]
-        assert data["targets"] == [{"kubernetes": "KubernetesWorkload"}]
+        assert data["targets"] == expected
 
         task = tmp_path / "project" / "roles" / "faults" / "tasks" / "inject_crash_pods.yaml"
         assert task.exists()

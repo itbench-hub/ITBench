@@ -66,7 +66,8 @@ class FaultInjection(BaseModel):
         description=(
             "Runtime targets for this injection. "
             "Overrides the template targets defined in the fault catalog entry. "
-            "Leave empty only for targetless faults."
+            "One for each target of the fault, in the same order: the kind at each position must be the one the fault "
+            "declares there. Leave empty only for targetless faults."
         ),
         json_schema_extra={"uniqueItems": True},
     )

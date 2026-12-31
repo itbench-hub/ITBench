@@ -2,9 +2,10 @@
 signals:
   prometheus:
     alerts:
-      - name: KubePodNotReady
+      - name: KubeDeploymentReplicasMismatch
 description: This fault injects a resource quota with hard resource requirements that are underprovisioned for the namespace.
-expectation: The new pod(s) for the workload in the faulted namespace will enter the `Pending` state.
+expectation: The ReplicaSet of the workload cannot create the new pod(s) (`FailedCreate` events, "exceeded quota"), so they do not appear as `Pending` and the
+  workload has fewer available replicas than it asks for.
 name: Insufficient Kubernetes Resource Quota
 platform: Kubernetes
 resources:

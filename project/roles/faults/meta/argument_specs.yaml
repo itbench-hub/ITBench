@@ -5,21 +5,19 @@ argument_specs:
       - Gerard Vanloo
     short_description: Inject faults into, and remove faults from, an ITBench environment.
     description:
-      - Each injection task runs `tasks/inject_<id>.yaml`, with dashes in the `id` replaced by underscores.
+      - Runs one injection task, `tasks/inject_<id>.yaml`, with dashes in the `id` replaced by underscores, or removal tasks.
       - Removal reverses only what a fault changed outside the application namespaces; the rest is deleted with the namespace.
       - >-
-        Every injection writes its record as files into a temporary directory on the machine that runs the playbook:
-        `<position in faults_injection_tasks>-<id>/` holds `metadata.json`, `0-status.json`, `1-status.json` and one
-        `<n>-entry.json` per change, and `summary.json` sits next to them. The contents are copied into
-        `faults_localhost_storage.path` at the end, also when an injection failed.
+        The role writes one `<n>-entry.json` per change into `faults_record_directory`, and nothing else. The CLI
+        creates that directory and writes its `metadata.json`, `0-status.json` and `1-status.json`, and the
+        `summary.json` of the group.
     options:
       faults_injection_group:
-        description: Position of the fault group in the scenario. Passed by `itbench inject faults`, and written to the injection records.
-        required: true
+        description: Position of the fault group in the scenario. Passed by `itbench inject faults`.
+        required: false
         type: int
-      faults_injection_tasks:
-        description: The faults to inject, in order.
-        elements: dict
+      faults_injection_task:
+        description: The fault to inject.
         options:
           id:
             description: Fault identifier, for example `nonexistent-kubernetes-workload-container-image`.
@@ -27,7 +25,9 @@ argument_specs:
             type: str
           targets:
             default: []
-            description: Objects the fault applies to. Most faults support exactly one target.
+            description: >-
+              Objects the fault applies to, in the order that the fault declares them, like the arguments of a call.
+              The first is the primary object. Most faults take one.
             elements: dict
             options:
               kubernetes:
@@ -53,14 +53,20 @@ argument_specs:
                 type: dict
             required: false
             type: list
-        required: true
-        type: list
-      faults_localhost_storage:
-        description: Where to keep the injection record. Without `path`, the record is dropped.
-        options:
-          path:
-            description: Existing directory on the machine that runs the playbook that receives the injection record.
-            required: false
-            type: str
         required: false
         type: dict
+      faults_random_injection_seed:
+        description: Random seed for fault injections that require random selection.
+        required: false
+        type: raw
+      faults_record_directory:
+        description: Existing directory on the machine that runs the playbook that receives the entries.
+        required: false
+        type: raw
+      faults_targets:
+        description: >-
+          Ordered list of the live Kubernetes objects of the injection targets, in the same order. `faults_targets[0]` is
+          the primary one.
+        elements: dict
+        required: false
+        type: list

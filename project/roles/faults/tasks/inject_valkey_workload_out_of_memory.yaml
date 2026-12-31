@@ -1,14 +1,4 @@
 ---
-- name: Retrieve {{ _service.kind | ansible.builtin.lower }}
-  kubernetes.core.k8s_info:
-    api_version: "{{ _service.apiVersion }}"
-    kind: "{{ _service.kind }}"
-    name: "{{ _service.name }}"
-    namespace: "{{ _service.namespace }}"
-  register: faults_target_service
-  vars:
-    _service: "{{ (injection_task.targets | ansible.builtin.first).kubernetes }}"
-
 # The Job is left in the cluster on purpose, like a debug tool left on a machine. Its settings are runtime only, so no
 # Kubernetes object is modified: the record lists the Job as the one object this fault created.
 - name: Create Valkey Configuration Job
@@ -17,8 +7,8 @@
       apiVersion: batch/v1
       kind: Job
       metadata:
-        name: "{{ faults_target_service.resources[0].metadata.name }}-init"
-        namespace: "{{ faults_target_service.resources[0].metadata.namespace }}"
+        name: "{{ faults_targets[0].metadata.name }}-init"
+        namespace: "{{ faults_targets[0].metadata.namespace }}"
       spec:
         template:
           spec:
@@ -27,9 +17,9 @@
                   - /bin/sh
                   - -c
                   - >-
-                    valkey-cli -h {{ faults_target_service.resources[0].metadata.name }}
+                    valkey-cli -h {{ faults_targets[0].metadata.name }}
                     CONFIG SET maxmemory 1mb &&
-                    valkey-cli -h {{ faults_target_service.resources[0].metadata.name }}
+                    valkey-cli -h {{ faults_targets[0].metadata.name }}
                     CONFIG SET maxmemory-policy noeviction
                 image: "{{ image_valkey_alpine325.reference }}"
                 name: valkey-cli
