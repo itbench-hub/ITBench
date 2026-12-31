@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	image        = "docker.io/clickhouse/clickhouse-server:26.12.3@sha256:c52c6d004b4aa8e198b915b142604d6cd1f54a7507c8f506b8b22432b9c56507"
+	image        = "docker.io/clickhouse/clickhouse-server:26.12.13@sha256:476032292741c2f3344ae6b9989f032538b1a8427be53a081c0570e6a59fc2a2"
 	testPassword = "testpassword" // pragma: allowlist secret
 )
 
